@@ -40,11 +40,11 @@ jobs:
         run: pluto varredura --tudo
 
       # V9.0.0 (F0 · RF-INF-06): mesmo gate de cobertura do CI —
-      # floor 66% (ratchet), medido como o baseline.
-      - name: "Portão 4/4 — cobertura (F0: floor 66%)"
+      # mínimo 89% (ratchet), medido como o baseline.
+      - name: "Portão 4/4 — cobertura (F0: mínimo 89%)"
         run: |
           coverage run --source=pluto tests/run_all.py
-          coverage report --fail-under=66
+          coverage report --precision=2 --fail-under=89
         timeout-minutes: 20
 
       # Zip idêntico ao processo local: só arquivos rastreados
