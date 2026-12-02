@@ -421,13 +421,7 @@ projetos/rpg/
   .bat), update em 1 comando, doctor, backups, heartbeat.
 - **RF-INF-05** Grafo de código (v4.4.0): AST puro → SQLite; "onde
   está a lógica de X?" a custo zero de tokens.
-- **RF-INF-06** Cobertura com gate no CI (release v9.0.0 · fase F0):
-  floor **66%** no job ubuntu 3.13 e no release.yml, medido do mesmo
-  jeito que o baseline (`coverage run --source=pluto tests/run_all.py`;
-  docs/COBERTURA-BASELINE-2026-11-11.txt = 68%). Ratchet: **só sobe,
-  nunca desce** (floor = máximo já alcançado −2 pts de folga). Meta
-  honesta declarada: 89% (F3) em docs/VALIDACAO-PONTO-A-PONTO-V9.md
-  §5 — sem mentir no README.
+- **RF-INF-06** Cobertura de linhas mínima obrigatória de **89%**, decisão do operador em 02/12/2026. Gate no Ubuntu 3.13 e no release.yml: `coverage run --source=pluto tests/run_all.py` e `coverage report --precision=2 --fail-under=89`. Baseline histórico: 68%; requisito ainda não atingido. Nenhuma redução artificial do escopo ou flexibilização abaixo de 89%. Testes adicionais devem ser incorporados à medição sem excluir módulos existentes. Cobertura não substitui testes de segurança, integração e campo.
 
 ---
 
@@ -540,8 +534,7 @@ testes + CI verde nos 3 SOs + docs + relatório."
 com Ollama local de pé)** e o #7 parcial (prova viva na máquina do
 operador) **não são automatizáveis no CI — declarados pendentes**.
 
-**Backlog declarado (não escondido)**: cobertura F1 75% → F2 82% →
-F3 89% (docs/VALIDACAO-PONTO-A-PONTO-V9.md §5) · ACL/keyring no
+**Backlog declarado (não escondido)**: elevar cobertura medida de 68% ao mínimo obrigatório de 89% (docs/VALIDACAO-PONTO-A-PONTO-V9.md §5) · ACL/keyring no
 Windows (modos 600/700 são chmod no-op lá; hoje a proteção é a ACL do
 perfil) · P0.2 (§4 da auditoria nº 2: sensível por ferramenta, saída
 web/e-mail/MCP não confiável) · **DoD#6: 1 dia de uso real com Ollama
@@ -557,7 +550,7 @@ na máquina do operador** (harness pronto: `pluto selftest`) · nível
    commit).
 2. ruff `E9,F,B,PLE` limpo.
 3. Varredura de segredos limpa (CRÍTICO = 0).
-4. **Cobertura ≥ floor do ratchet** (F0: 66%) — gate no CI
+4. **Cobertura ≥ 89%** (mínimo obrigatório) — gate no CI
    (RF-INF-06).
 5. `CHECKLIST-PRE-RELEASE.md` conferido.
 6. README + CHANGELOG + **esta SPEC** atualizados no mesmo ciclo +
