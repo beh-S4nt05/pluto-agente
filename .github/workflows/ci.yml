@@ -61,67 +61,34 @@ jobs:
         run: python tests/run_all.py
         timeout-minutes: 20
 
-      - name: "Regressão RAG — postings e compatibilidade"
-        run: python -m unittest discover -s tests -p "test_knowledge_postings.py" -v
+      - name: "Regressões unitárias e segurança (descoberta completa)"
+        run: python -m unittest discover -s tests -p "test_*.py" -v
 
       - name: "Benchmark sintético — smoke"
         run: python -m benchmarks.baseline --files 100 --repeat 3
 
-      - name: "Regressão de segurança da API (Fase 1)"
-        run: python -m unittest discover -s tests -p "test_security_phase1.py" -v
-
-      - name: "Regressão do sandbox — caminhos sensíveis"
-        run: python -m unittest discover -s tests -p "test_security_sandbox_paths.py" -v
-
-      - name: "Regressão web_fetch — SSRF"
-        run: python -m unittest discover -s tests -p "test_security_web_fetch.py" -v
-
-      - name: "Regressão web — fronteira de confiança"
-        run: python -m unittest discover -s tests -p "test_security_web_untrusted.py" -v
-
-      - name: "Regressão auditoria — proteção de segredos"
-        run: python -m unittest discover -s tests -p "test_security_audit_redaction.py" -v
-
-      - name: "Regressão atualizador — arquivos ZIP inseguros"
-        run: python -m unittest discover -s tests -p "test_security_update_archive.py" -v
-
-      - name: "Regressão atualizador — links no destino"
-        run: python -m unittest discover -s tests -p "test_security_update_destination.py" -v
-
-      - name: "Regressão atualizador — SHA-256"
-        run: python -m unittest discover -s tests -p "test_security_update_checksum.py" -v
-
-      - name: "Regressão atualizador — manifesto local confiável"
-        run: python -m unittest discover -s tests -p "test_security_update_manifest.py" -v
-
-      - name: "Regressão atualizador — limite de download"
-        run: python -m unittest discover -s tests -p "test_security_update_download_limit.py" -v
-
-      - name: "Regressão atualizador — validação de tags"
-        run: python -m unittest discover -s tests -p "test_security_update_tag.py" -v
-
-      - name: "Regressão atualizador — substituição atômica por arquivo"
-        run: python -m unittest discover -s tests -p "test_security_update_atomic.py" -v
-
-      - name: "Regressão atualizador — rollback após falha"
-        run: python -m unittest discover -s tests -p "test_security_update_rollback.py" -v
-
-      - name: "Regressão atualizador — falhas de aplicação"
-        run: python -m unittest discover -s tests -p "test_security_update_apply_errors.py" -v
-
       - name: "Portão 3/4 — varredura (segredos/dados pessoais)"
         run: pluto varredura --tudo
 
-      # V9.0.0 (F0 · RF-INF-06): gate de cobertura — mínimo 89%,
-      # RATCHET que só sobe (mínimo obrigatório de 89%, sem
-      # folga abaixo desse limite; aumento exige revisão).
-      # Medido do MESMO jeito que o baseline
-      # (docs/COBERTURA-BASELINE-2026-11-11.txt = 68%):
-      # coverage run --source=pluto tests/run_all.py. Só no job
-      # canônico ubuntu 3.13 — os outros SOs provam portabilidade.
+      # Cobertura consolidada das duas suítes, sem excluir módulos.
       - name: "Portão 4/4 — cobertura (F0: mínimo 89%, ubuntu 3.13)"
         if: runner.os == 'Linux' && matrix.python-version == '3.13'
         run: |
-          coverage run --source=pluto tests/run_all.py
+          coverage erase
+          coverage run --parallel-mode --source=pluto tests/run_all.py
+          coverage run --parallel-mode --source=pluto -m unittest discover -s tests -p "test_*.py" -v
+          coverage combine
+          coverage report --precision=2 --show-missing
+          coverage json -o coverage-report.json
+          python -c "import json,sys; t=json.load(open('coverage-report.json',encoding='utf-8'))['totals']; n=t['num_statements']; c=t['covered_lines']; sys.exit(0 if n>0 and 100*c>=89*n else 'Cobertura de linhas abaixo de 89%')"
           coverage report --precision=2 --fail-under=89
         timeout-minutes: 20
+
+      - name: "Arquivar relatório de cobertura"
+        if: always() && runner.os == 'Linux' && matrix.python-version == '3.13'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-linux-py313
+          path: coverage-report.json
+          if-no-files-found: warn
+          retention-days: 14
