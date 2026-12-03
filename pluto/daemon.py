@@ -17,6 +17,7 @@ from pathlib import Path
 
 from .agent import Agent
 from .config import Config
+from .heartbeat import Heartbeat
 
 
 def log(message: str) -> None:
@@ -86,11 +87,15 @@ def run_daemon(cfg: Config | None = None) -> None:
     log(f"modelo: {cfg.model} | ollama: {cfg.ollama_url} | fila: {cfg.spool_dir}")
 
     agent = Agent(cfg)
-    _write_heartbeat(cfg, "starting", None, started_at)
+    heartbeat = Heartbeat(
+        lambda status, task: _write_heartbeat(cfg, status, task, started_at),
+        lambda error: log(f"heartbeat: falha de publicação ({error}); nova tentativa"),
+    )
+    heartbeat.start()
 
     try:
         while running["flag"]:
-            _write_heartbeat(cfg, "idle", None, started_at)
+            heartbeat.update("idle", None)
             for task_file in sorted(glob.glob(str(cfg.spool_dir / "*.json"))):
                 if not running["flag"]:
                     break
@@ -103,7 +108,7 @@ def run_daemon(cfg: Config | None = None) -> None:
 
                 task_id = task.get("id", Path(task_file).stem)
                 log(f">>> tarefa {task_id}: {task.get('input', '')[:100]}")
-                _write_heartbeat(cfg, "running", task_id, started_at)
+                heartbeat.update("running", task_id)
 
                 events: list[dict] = []
                 t0 = time.time()
@@ -133,10 +138,11 @@ def run_daemon(cfg: Config | None = None) -> None:
                 out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
                 Path(task_file).unlink(missing_ok=True)
                 log(f"<<< tarefa {task_id} concluída ({status}, {result['duration_s']}s)")
+                heartbeat.update("idle", None)
 
             time.sleep(1)
     finally:
-        _write_heartbeat(cfg, "stopping", None, started_at)
+        heartbeat.close()
         log("=== Pluto Agente daemon encerrado ===")
         cfg.heartbeat_path.unlink(missing_ok=True)
         sys.exit(0)
