@@ -17,18 +17,26 @@ O Pluto é um secretário digital operacional: recebe objetivos, organiza respon
 
 **Multitarefa é um requisito arquitetural, não uma afirmação de concorrência integral já entregue.** O daemon atual usa fila sequencial; agendamento e processos auxiliares já existem. A evolução precisa permitir atividades independentes concorrentes, com contexto, autorização, estado e critérios de conclusão próprios, sem perder a capacidade de interação com o operador.
 
+### Consciência situacional em tempo real
+
+O Pluto deve acompanhar o momento presente: atividades próprias, tarefas concorrentes e atividades do operador observáveis por integrações locais autorizadas (processos, arquivos, terminal, IDE e aplicações). O núcleo cognitivo consulta uma visão operacional atualizada, com origem, estado, última observação e evidência, para distinguir o que está acontecendo, o que terminou, o que falhou e o que é desconhecido. Logs e painel ao vivo são recursos de apoio, não substitutos desse modelo.
+
+A evolução prioriza eventos estruturados, heartbeat independente, projeção de atividades, isolamento de contextos, recuperação e streaming para as interfaces. Captura de tela é opcional e exige autorização explícita; observar não autoriza intervir. Não há promessa de visão contínua da tela nem de monitoramento integral já implementado. Ver [SEC-13 e SEC-14](docs/SPEC-SECRETARIADO-COGNITIVO.md#matriz-de-rastreabilidade-e-aceitação).
+
 ### Arquitetura-alvo
 
 ```mermaid
 flowchart TD
     U[Operador e interfaces] --> C[Núcleo cognitivo Python]
-    E[Eventos e agenda] --> C
+    E[Eventos e observação autorizada] --> S[Contexto operacional atualizado]
+    S --> C
     C --> G[Gestão de responsabilidades]
     C --> M[Monitoramento e supervisão]
     C --> X[Execução e especialistas]
     G --> T[Motor multitarefa: filas, estados e checkpoints]
     M --> T
     X --> T
+    T --> S
     T --> K[Memória e conhecimento]
     T --> L[LLMs e ferramentas MCP]
     T --> N[Motor nativo Rust opcional]
