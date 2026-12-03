@@ -1,43 +1,52 @@
 # ◈ Pluto Agente
 
-**Agente pessoal que opera seu dispositivo — Windows | macOS | Linux (x86-64 e
-ARM64) — via terminal, GUI web, Telegram e WhatsApp, com cérebro local
-(Ollama + hermes3) e roteador opcional de provedores grátis.**
+**Sistema agêntico pessoal, multitarefa, multifacetado, proativo, adaptativo e local-first, para gestão, monitoramento e execução supervisionada de atividades.**
 
-O Pluto conversa, diagnostica e opera sua máquina executando comandos,
-lendo/gravando arquivos e inspecionando o sistema. **Local-first**: memória e
-dados pessoais ficam na sua máquina, sempre. Se você guardar uma chave de
-provedor grátis (Groq, Mistral, Gemini…), o **roteador automático** usa o
-cérebro rápido por padrão com fallback local — e código/segredos nunca saem
-(regra D2, DLP no transporte).
+O Pluto é um secretário digital operacional: recebe objetivos, organiza responsabilidades, planeja e executa atividades com ferramentas e especialistas, acompanha eventos e resultados e registra evidências para o operador. Não se limita a conversar ou executar comandos isolados.
 
-A **GUI web** liga/desliga agente e Ollama com um clique, mostra log ao vivo,
-chat com ferramentas visíveis na hora, tarefas agendadas, memória, skills,
-receitas, doctor e editor de automações n8n.
+## Visão e estado do projeto
 
-**v9.0.0** · 262 testes · 37 tools · 55 skills · CHANGELOG com todo o histórico.
-Limites calibráveis: POLITICAS.md · Especificação: SPEC.md.
-Cobertura de código: **gate ≥66% no CI** (ratchet — só sobe), meta honesta 89%
-declarada em `docs/VALIDACAO-PONTO-A-PONTO-V9.md` §5.
+| Pilar | Capacidades existentes | Evolução necessária |
+|---|---|---|
+| Gestão | Agenda, tarefas, finanças, contexto, especialistas | Responsabilidades persistentes, prioridades, dependências e orçamento por tarefa |
+| Monitoramento | Scheduler, daemon, heartbeat, logs, supervisor | Eventos contínuos, alertas deduplicados, saúde e recuperação |
+| Execução | Orquestração, ferramentas, MCP, dossiês, workflows n8n opcionais | Concorrência controlada, isolamento por tarefa, checkpoints e reconciliação de efeitos externos |
+| Conhecimento | Memória local, Markdown/Obsidian, RAG, grafo AST/SQLite | Índices incrementais, integridade, proveniência e recuperação contextual |
+| Inteligência | Ollama e roteamento de provedores externos | Seleção adaptativa, limites de tokens/custo e validação real |
+| Qualidade | CI multiplataforma, regressões, auditoria | Cobertura mínima obrigatória de 89% e testes reais de operação |
 
+**Multitarefa é um requisito arquitetural, não uma afirmação de concorrência integral já entregue.** O daemon atual usa fila sequencial; agendamento e processos auxiliares já existem. A evolução precisa permitir atividades independentes concorrentes, com contexto, autorização, estado e critérios de conclusão próprios, sem perder a capacidade de interação com o operador.
+
+### Arquitetura-alvo
+
+```mermaid
+flowchart TD
+    U[Operador e interfaces] --> C[Núcleo cognitivo Python]
+    E[Eventos e agenda] --> C
+    C --> G[Gestão de responsabilidades]
+    C --> M[Monitoramento e supervisão]
+    C --> X[Execução e especialistas]
+    G --> T[Motor multitarefa: filas, estados e checkpoints]
+    M --> T
+    X --> T
+    T --> K[Memória e conhecimento]
+    T --> L[LLMs e ferramentas MCP]
+    T --> N[Motor nativo Rust opcional]
+    P[Políticas, permissões e auditoria] --> C
+    P --> T
 ```
-                        ┌─────────────────────────────┐
-   navegador ──────────►│  GUI web (Flask)  :8080     │
-   (qualquer aparelho)  │  ▸ liga/desliga agentes     │
-                        │  ▸ log ao vivo · chat       │
-                        │  ▸ fila de tarefas · ajustes│
-                        └──────────┬──────────────────┘
-                                   │ gerencia (spawn/signals)
-              ┌────────────────────┼────────────────────┐
-              ▼                    ▼                    ▼
-   ┌────────────────────┐ ┌──────────────────┐ ┌─────────────────┐
-   │ agent daemon       │ │ CLI terminal     │ │ Ollama          │
-   │ ▸ fila de tarefas  │ │ pluto chat/run  │ │ ollama serve    │
-   │ ▸ heartbeat+log    │ │ pluto agent …   │ │ modelo: hermes3 │
-   └─────────┬──────────┘ └────────┬─────────┘ └────────▲────────┘
-             │      ferramentas (bash, arquivos, diagnóstico)
-             └──────────► seu dispositivo ◄──────────────┘
-```
+
+Diagrama de arquitetura pretendida. Python continua como núcleo; SQLite é candidato para estado transacional e filas; Obsidian preserva conhecimento legível; Rust será introduzido seletivamente mediante benchmarks e paridade funcional. Graphify é candidato a integração por adaptador. Flask, Ollama, OpenRouter, OmniRoute, MCP e n8n permanecem conforme os contratos existentes; NanoGPT é integração prevista, não concluída. Não há dependência obrigatória de microsserviços.
+
+### Segurança, autonomia e qualidade
+
+- Local-first: armazenamento local por padrão; chamadas externas somente conforme políticas e permissões. Código e segredos não devem sair da máquina (D2).
+- Autonomia supervisionada: ações sensíveis exigem autorização conforme as políticas; falhas e efeitos externos ambíguos não devem ser ocultados nem repetidos cegamente.
+- Cada implementação exige inspeção, baseline, reprodução do problema, testes, logs, debugging, revalidação e revisão.
+- **Mínimo obrigatório definido pelo operador: 89% de cobertura de linhas.** Última medição histórica do PR #24: 67,60% (02/12/2026); o gate de 89% ainda não foi integrado à main. Não confundir CI verde com qualidade integral.
+- Versão histórica v9.0.0: 262 casos da suíte principal, 37 ferramentas e 55 skills registrados no marco; regressões adicionais são executadas separadamente. Testes de campo e benchmarks comparativos continuam necessários.
+
+**Documentação:** [SPEC](SPEC.md) · [Secretariado cognitivo](docs/SPEC-SECRETARIADO-COGNITIVO.md) · [ADR Python/Rust](docs/ADR-MOTOR-NATIVO.md) · [Políticas](POLITICAS.md) · [CHANGELOG](CHANGELOG.md) · [CI](https://github.com/beh-S4nt05/pluto-agente/actions).
 
 ---
 
@@ -108,7 +117,7 @@ Pedido com código/segredo? Fica no Ollama local (regra D2: análise de
 código nunca sai). `pluto provider off` = 100% local. Cada resposta
 registra no log qual cérebro usou; `pluto doctor` mostra o estado.
 
-**Sem chave nenhuma?** Dois caminhos: `pluto provider guia` (onde pegar
+**Sem chave externa?** Use Ollama local; integrações opcionais: `pluto provider guia` (onde pegar
 cada chave grátis em 2 min) e **`pluto omniroute setup && pluto
 omniroute start`** — gateway local open-source que roteia para pools
 gratuitos keyless (requer Node 23+ e onboarding 1× no dashboard).
@@ -422,9 +431,7 @@ Ou pela GUI → aba **Tarefas → ⏰ Tarefas agendadas**. Formatos aceitos:
 `diário 07:30` · `todo dia às 8` · `seg,qua 14:00` · `amanhã 09:00` ·
 `uma vez 2026-10-05 08:00` · `a cada 30m`.
 
-As tarefas agendadas rodam **sem confirmação interativa** (nada as barra),
-mas a denylist de segurança permanece: comandos destrutivos continuam
-bloqueados. Resultados ficam no histórico da aba Tarefas.
+As tarefas agendadas executam sem confirmação interativa naquele momento. Configure somente atividades previamente autorizadas; as políticas e restrições aplicáveis permanecem. A denylist não constitui garantia integral de segurança. Resultados ficam no histórico da aba Tarefas.
 
 **E-mail/Classroom**: adicione o conector Gmail (MCP oficial do Google) no
 `config.yaml` e a skill `resumo-inbox` guia o agente no relatório diário:
@@ -519,11 +526,10 @@ Na prática:
 - No chat, conte algo ("lembre que meu curso é X") e o agente salva com a
   ferramenta `lembrar` — ou esquece com `esquecer`;
 - Na aba **📔 Memória** você vê, adiciona, edita e apaga fatos diretamente;
-- Tudo o que está lá é usado em **qualquer** conversa e nas tarefas agendadas
+- Fatos relevantes são recuperados dentro dos limites de contexto nas conversas e tarefas agendadas
   (ex.: o resumo diário de e-mail já sai do jeito que você prefere).
 
-Os fatos ficam em `data/memory.json` — é só backupar esse arquivo junto com o
-resto do `data/`.
+Os fatos ficam em `<data_dir>/memory.json` (por padrão, `~/.pluto/memory.json`). Proteja os backups e mantenha as credenciais fora dos registros de auditoria.
 
 ## 🧠 Gerenciando o Ollama pela GUI (o "app desktop" do Linux)
 
@@ -579,7 +585,7 @@ Pluto consome **recursos** (`resources/list/read`) e **prompts**
 acesso ao agente. Paridade funcional com o Genkit MCP do Google, só que em
 Python stdlib nosso (protocolo aberto, zero dependência nova).
 Na GUI: Painel → *Servidores MCP* (ativar/reiniciar, ferramentas por servidor).
-Qualquer servidor MCP da comunidade funciona — veja
+A compatibilidade de cada servidor MCP deve ser validada — veja
 [awesome-mcp-servers](https://github.com/wong2/awesome-mcp-servers).
 
 ## ✦ Skills (SKILL.md)
@@ -589,7 +595,7 @@ Skills são pacotes de instruções que o agente carrega sob demanda: o catálog
 `read_file` só quando a tarefa combina (*progressive disclosure*, formato
 aberto [agentskills.io](https://agentskills.io)).
 
-**Incluídas** (47 na pasta `skills/`), destaques recentes:
+**Skills incluídas**, destaques:
 `spec-driven` (desenvolvimento guiado por especificação — SPEC→PLANO→
 TASKS antes de codar), `disciplina-agente` (as 7 regras dos agentes de
 código de produção), `engenharia-reversa` (método REA com rótulos
