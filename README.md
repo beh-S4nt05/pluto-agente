@@ -52,7 +52,7 @@ Diagrama de arquitetura pretendida. Python continua como núcleo; SQLite é cand
 - Autonomia supervisionada: ações sensíveis exigem autorização conforme as políticas; falhas e efeitos externos ambíguos não devem ser ocultados nem repetidos cegamente.
 - Cada implementação exige inspeção, baseline, reprodução do problema, testes, logs, debugging, revalidação e revisão.
 - **Mínimo obrigatório definido pelo operador: 89% de cobertura de linhas.** Última medição histórica do PR #24: 67,60% (02/12/2026); o gate de 89% ainda não foi integrado à main. Não confundir CI verde com qualidade integral.
-- Versão histórica v9.0.0: 262 casos da suíte principal, 37 ferramentas e 55 skills registrados no marco; regressões adicionais são executadas separadamente. Testes de campo e benchmarks comparativos continuam necessários.
+- Versão histórica v9.0.0: 262 testes da suíte principal, 37 ferramentas e 55 skills registrados no marco; regressões adicionais são executadas separadamente. Testes de campo e benchmarks comparativos continuam necessários.
 
 **Documentação:** [SPEC](SPEC.md) · [Secretariado cognitivo](docs/SPEC-SECRETARIADO-COGNITIVO.md) · [ADR Python/Rust](docs/ADR-MOTOR-NATIVO.md) · [Políticas](POLITICAS.md) · [CHANGELOG](CHANGELOG.md) · [CI](https://github.com/beh-S4nt05/pluto-agente/actions).
 
