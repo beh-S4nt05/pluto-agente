@@ -40,10 +40,16 @@ jobs:
         run: pluto varredura --tudo
 
       # V9.0.0 (F0 · RF-INF-06): mesmo gate de cobertura do CI —
-      # mínimo 89% (ratchet), medido como o baseline.
+      # mínimo 89%; inclui suíte principal e regressões descobertas.
       - name: "Portão 4/4 — cobertura (F0: mínimo 89%)"
         run: |
-          coverage run --source=pluto tests/run_all.py
+          coverage erase
+          coverage run --parallel-mode --source=pluto tests/run_all.py
+          coverage run --parallel-mode --source=pluto -m unittest discover -s tests -p "test_*.py" -v
+          coverage combine
+          coverage report --precision=2 --show-missing
+          coverage json -o coverage-report.json
+          python -c "import json,sys; t=json.load(open('coverage-report.json',encoding='utf-8'))['totals']; n=t['num_statements']; c=t['covered_lines']; sys.exit(0 if n>0 and 100*c>=89*n else 'Cobertura de linhas abaixo de 89%')"
           coverage report --precision=2 --fail-under=89
         timeout-minutes: 20
 
