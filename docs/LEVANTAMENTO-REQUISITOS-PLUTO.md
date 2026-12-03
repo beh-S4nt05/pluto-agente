@@ -44,3 +44,6 @@ Data: 03/12/2026. Base de análise: main 760269e; consolidação PR #24 cccdafac
 
 ## Gates e limitações
 CI PR24 run 47105279688: quatro jobs falharam no T261 (README exige texto histórico "262 testes"); Linux 3.13 261/262. Corrigido no commit cccdafac; revalidação pendente. Main anterior aprovada, cobertura histórica 67,60%; não há nova cobertura consolidada. O PR de heartbeat deve permanecer draft dependente de PR24 e não ser integrado antes de gates, revisão e validação. Nenhum teste real de LLM ou observação de dispositivo do operador foi realizado nesta análise.
+
+## Evidência inicial PL-04
+Testes isolados do módulo Heartbeat em Linux Python 3.13.5: 3/3 aprovados, 35 instruções cobertas de 35 (100% do módulo isolado). Atualização concorrente, encerramento ordenado e recuperação de falha transitória verificados com callbacks sintéticos. Não é cobertura global, nem teste do daemon integrado. Integração e CI completos pendentes; a thread não resolve bloqueio de I/O do próprio heartbeat, nem comprova progresso da tarefa. Snapshot indica presença/estado, não conclusão. Não altera autoridade de execução.
