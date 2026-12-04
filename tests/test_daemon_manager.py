@@ -28,6 +28,9 @@ class DaemonManagerTests(unittest.TestCase):
                 self.assertTrue(self.mgr.status()["stale"])
                 alive.assert_not_called()
                 self.assertFalse(self.mgr.stop()["ok"])
+                with patch.object(manager.subprocess, "Popen") as spawn:
+                    self.assertFalse(self.mgr.start()["ok"])
+                    spawn.assert_not_called()
                 self.assertTrue(self.path.exists())
 
     def test_staleness_and_invalid_timestamps(self):
