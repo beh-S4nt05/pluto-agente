@@ -50,6 +50,12 @@ class OllamaStopTests(unittest.TestCase):
             kill.assert_called_once_with(123)
         self.assertFalse(self.path.exists())
 
+    def test_dead_pid_is_retired_even_if_api_still_responds(self):
+        with patch.object(manager, "_pid_alive", side_effect=[True, False]), \
+             patch.object(manager.plataforma, "matar", return_value=True):
+            self.assertFalse(self.mgr.stop()["ok"])
+        self.assertFalse(self.path.exists())
+
     def test_systemd_acknowledgement_is_not_api_shutdown(self):
         self.mgr._systemd.return_value = True
         with patch.object(manager, "_run", return_value=SimpleNamespace(returncode=0, stderr="")):
