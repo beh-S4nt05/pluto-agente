@@ -12,32 +12,37 @@ class Heartbeat:
         self._report_error = report_error
         self._interval = interval
         self._state = ("starting", None)
+        self._failed = False
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True,
                                         name="pluto-heartbeat")
 
     def start(self):
-        self.update("starting", None)
+        # Do not accept work if the initial presence cannot be published.
+        with self._lock:
+            self._publish(*self._state)
         self._thread.start()
+
+    def _publish_locked(self):
+        try:
+            self._publish(*self._state)
+        except OSError as exc:
+            if not self._failed:
+                self._failed = True
+                self._report_error(type(exc).__name__)
+        else:
+            self._failed = False
 
     def update(self, status, task):
         with self._lock:
             self._state = (status, task)
-            self._publish(*self._state)
+            self._publish_locked()
 
     def _loop(self):
-        failed = False
         while not self._stop.wait(self._interval):
-            try:
-                with self._lock:
-                    self._publish(*self._state)
-            except OSError as exc:
-                if not failed:
-                    self._report_error(type(exc).__name__)
-                failed = True
-            else:
-                failed = False
+            with self._lock:
+                self._publish_locked()
 
     def close(self):
         self._stop.set()
