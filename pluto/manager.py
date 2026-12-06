@@ -391,9 +391,9 @@ class OllamaManager:
             if not self._wait_stopped(pid, 10):
                 if not plataforma.matar(pid, forcado=True) or not self._wait_stopped(pid, 5):
                     return {"ok": False, "msg": f"encerramento do Ollama não confirmado (pid {pid})"}
+            self.cfg.ollama_pidfile.unlink(missing_ok=True)
             if self.client.is_running():
                 return {"ok": False, "msg": "processo encerrado, mas a API do Ollama ainda responde"}
-            self.cfg.ollama_pidfile.unlink(missing_ok=True)
             return {"ok": True, "msg": "Ollama desligado"}
         return {
             "ok": False,
