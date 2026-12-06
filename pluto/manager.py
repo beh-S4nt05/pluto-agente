@@ -84,33 +84,44 @@ class DaemonManager:
     # ------------------------------------------------------------ status
     def _heartbeat(self) -> dict:
         try:
-            return json.loads(self.cfg.heartbeat_path.read_text(encoding="utf-8"))
+            hb = json.loads(self.cfg.heartbeat_path.read_text(encoding="utf-8"))
+            if not isinstance(hb, dict):
+                return {}
+            pid = hb.get("pid")
+            return hb if type(pid) is int and 0 < pid <= 2**31 - 1 else {}
         except Exception:
             return {}
 
     def status(self) -> dict:
         hb = self._heartbeat()
         pid = hb.get("pid")
-        running = _pid_alive(pid)
+        running = bool(pid is not None and _pid_alive(pid))
+        unknown = not hb and self.cfg.heartbeat_path.exists()
         st = {
             "running": running,
             "pid": pid if running else None,
-            "status": hb.get("status") if running else "desligado",
+            "status": hb.get("status") if running else ("desconhecido" if unknown else "desligado"),
             "task": hb.get("task") if running else None,
             "started_at": hb.get("started_at") if running else None,
             "uptime_s": None,
-            "stale": False,
+            "stale": unknown,
         }
         if running:
-            if hb.get("started_at"):
-                st["uptime_s"] = round(max(0.0, time.time() - hb["started_at"]), 0)
-            if time.time() - hb.get("ts", 0) > HEARTBEAT_STALE_S:
-                st["stale"] = True
+            now = time.time()
+            started = hb.get("started_at")
+            stamp = hb.get("ts")
+            if type(started) in (int, float) and 0 < started <= now:
+                st["uptime_s"] = round(now - started, 0)
+            st["stale"] = not (type(stamp) in (int, float)
+                               and 0 < stamp <= now
+                               and now - stamp <= HEARTBEAT_STALE_S)
         return st
 
     # -------------------------------------------------------------- ações
     def start(self) -> dict:
         st = self.status()
+        if st.get("status") == "desconhecido":
+            return {"ok": False, "msg": "heartbeat inválido; confirme o processo antes de ligar"}
         if st["running"]:
             return {"ok": False, "msg": f"o agente já está ligado (pid {st['pid']})"}
         self.cfg.ensure_dirs()
@@ -139,26 +150,36 @@ class DaemonManager:
             return {"ok": True, "msg": "agente ligado"}
         return {"ok": False, "msg": "o processo não subiu — veja os logs em logs/agent.log"}
 
+    def _wait_dead(self, pid: int, timeout: float) -> bool:
+        deadline = time.monotonic() + timeout
+        while _pid_alive(pid):
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.25)
+        return True
+
     def stop(self) -> dict:
         st = self.status()
+        if st.get("status") == "desconhecido":
+            return {"ok": False, "msg": "heartbeat inválido; confirme o processo antes de desligar"}
         if not st["running"]:
             self.cfg.heartbeat_path.unlink(missing_ok=True)
             return {"ok": True, "msg": "o agente já estava desligado"}
         pid = st["pid"]
         if not plataforma.matar(pid):
             return {"ok": False, "msg": f"falha ao sinalizar pid {pid}"}
-        deadline = time.time() + 12
-        while time.time() < deadline:
-            if not _pid_alive(pid):
-                self.cfg.heartbeat_path.unlink(missing_ok=True)
-                return {"ok": True, "msg": f"agente desligado (pid {pid})"}
-            time.sleep(0.25)
-        plataforma.matar(pid, forcado=True)
+        if self._wait_dead(pid, 12):
+            self.cfg.heartbeat_path.unlink(missing_ok=True)
+            return {"ok": True, "msg": f"agente desligado (pid {pid})"}
+        if not plataforma.matar(pid, forcado=True) or not self._wait_dead(pid, 5):
+            return {"ok": False, "msg": f"encerramento não confirmado (pid {pid})"}
         self.cfg.heartbeat_path.unlink(missing_ok=True)
         return {"ok": True, "msg": f"agente encerrado à força (pid {pid})"}
 
     def restart(self) -> dict:
-        self.stop()
+        stopped = self.stop()
+        if not stopped.get("ok"):
+            return stopped
         time.sleep(0.4)
         return self.start()
 
