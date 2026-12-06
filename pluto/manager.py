@@ -137,18 +137,16 @@ class DaemonManager:
                 stderr=subprocess.STDOUT,
                 **plataforma.popen_destacado_kwargs(),
             )
-        deadline = time.time() + 12
-        while time.time() < deadline:
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
             if proc.poll() is not None:  # morreu logo ao subir (e foi "colhido")
                 return {"ok": False,
                         "msg": "o processo do agente morreu ao subir — veja logs/agent.log"}
             hb = self._heartbeat()
-            if hb.get("pid") and _pid_alive(hb["pid"]):
+            if hb.get("pid") == proc.pid and _pid_alive(proc.pid):
                 return {"ok": True, "msg": f"agente ligado (pid {hb['pid']})"}
             time.sleep(0.25)
-        if self.status()["running"]:
-            return {"ok": True, "msg": "agente ligado"}
-        return {"ok": False, "msg": "o processo não subiu — veja os logs em logs/agent.log"}
+        return {"ok": False, "msg": "inicialização não confirmada para o processo iniciado — veja logs/agent.log"}
 
     def _wait_dead(self, pid: int, timeout: float) -> bool:
         deadline = time.monotonic() + timeout

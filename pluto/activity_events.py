@@ -27,7 +27,8 @@ class ActivityEvent:
         for value in (self.event_id, self.activity_id):
             if not isinstance(value, str) or not _ID.fullmatch(value):
                 raise ValueError("IDs must be opaque lowercase hex")
-        if self.source not in SOURCES or self.state not in STATES:
+        if (type(self.source) is not str or self.source not in SOURCES
+                or type(self.state) is not str or self.state not in STATES):
             raise ValueError("unsupported source or state")
         for value in (self.sequence, self.observed_ms):
             if type(value) is not int or not 1 <= value <= MAX_INT:
@@ -114,8 +115,12 @@ class ActivityJournal:
             raise ValueError("invalid limit")
         with closing(self._connect()) as db, db:
             db.execute("BEGIN")
-            if after < db.execute("SELECT floor FROM compaction WHERE id=1").fetchone()[0]:
+            floor = db.execute("SELECT floor FROM compaction WHERE id=1").fetchone()[0]
+            if after < floor:
                 raise ReplayGap("cursor predates retained history; request checkpoint")
+            high = db.execute("SELECT COALESCE(MAX(cursor), 0) FROM events").fetchone()[0]
+            if after > max(high, floor):
+                raise ValueError("cursor exceeds journal")
             rows = db.execute("SELECT * FROM events WHERE cursor>? ORDER BY cursor LIMIT ?",
                               (after, limit))
             return [dict(row) for row in rows]
