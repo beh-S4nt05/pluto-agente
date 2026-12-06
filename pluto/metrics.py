@@ -6,6 +6,7 @@ Registro: {ts, agent, model, duration_s, tokens, tok_s, steps, status}
 from __future__ import annotations
 
 import json
+import math
 import threading
 import time
 
@@ -39,6 +40,15 @@ def record(cfg, agent: str, model: str, duration_s, tokens: int,
         pass
 
 
+def _valid_number(value):
+    if type(value) not in (int, float) or value < 0:
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def recent(cfg, limit: int = 30, agent: str = "") -> list[dict]:
     limit = max(1, min(int(limit or 30), 200))
     path = cfg.data_dir / "metrics.jsonl"
@@ -55,6 +65,10 @@ def recent(cfg, limit: int = 30, agent: str = "") -> list[dict]:
         try:
             r = json.loads(line)
         except json.JSONDecodeError:
+            continue
+        if not isinstance(r, dict) or not _valid_number(r.get("duration_s")):
+            continue
+        if r.get("tok_s") is not None and not _valid_number(r["tok_s"]):
             continue
         if agent and r.get("agent") != agent:
             continue
