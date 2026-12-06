@@ -44,48 +44,48 @@ class DaemonLifecycleTests(unittest.TestCase):
 
     def _exercise_lifecycle(self, should_fail):
         with tempfile.TemporaryDirectory() as tmp:
-        cfg = config(tmp)
-        task = daemon.enqueue(cfg, "synthetic task")
-        handlers = {}
-        states = []
-        refreshed = threading.Event()
-        writer = daemon._write_heartbeat
+            cfg = config(tmp)
+            task = daemon.enqueue(cfg, "synthetic task")
+            handlers = {}
+            states = []
+            refreshed = threading.Event()
+            writer = daemon._write_heartbeat
 
-        def publish(c, status, tid, started_at):
-            writer(c, status, tid, started_at)
-            states.append(json.loads(c.heartbeat_path.read_text(encoding="utf-8")))
-            if sum(x["status"] == "running" for x in states) >= 2:
-                refreshed.set()
+            def publish(c, status, tid, started_at):
+                writer(c, status, tid, started_at)
+                states.append(json.loads(c.heartbeat_path.read_text(encoding="utf-8")))
+                if sum(x["status"] == "running" for x in states) >= 2:
+                    refreshed.set()
 
-        def run(messages, on_event):
-            try:
-                if not refreshed.wait(2):
-                    raise RuntimeError("heartbeat did not refresh")
-                on_event({"type": "tool_end", "name": "test", "ok": True, "output": "x" * 1600})
-                if should_fail:
-                    raise ValueError("synthetic error")
-                return "finished"
-            finally:
-                handlers[signal.SIGTERM](signal.SIGTERM, None)
+            def run(messages, on_event):
+                try:
+                    if not refreshed.wait(2):
+                        raise RuntimeError("heartbeat did not refresh")
+                    on_event({"type": "tool_end", "name": "test", "ok": True, "output": "x" * 1600})
+                    if should_fail:
+                        raise ValueError("synthetic error")
+                    return "finished"
+                finally:
+                    handlers[signal.SIGTERM](signal.SIGTERM, None)
 
-        with patch.object(daemon, "Agent", return_value=SimpleNamespace(run=run)), \
-             patch.object(daemon.signal, "signal", side_effect=lambda sig, fn: handlers.update({sig: fn})), \
-             patch.object(daemon, "_write_heartbeat", side_effect=publish), \
-             patch.object(daemon, "Heartbeat", side_effect=lambda pub, err: Heartbeat(pub, err, .01)), \
-             patch.object(daemon.time, "sleep", return_value=None), \
-             self.assertRaises(SystemExit) as exit_info:
-            daemon.run_daemon(cfg)
-        self.assertEqual(exit_info.exception.code, 0)
-        self.assertTrue(refreshed.is_set())
-        active = [x for x in states if x["status"] == "running"]
-        self.assertGreaterEqual(len(active), 2)
-        self.assertTrue(all(x["task"] == task["id"] for x in active))
-        self.assertGreater(active[-1]["ts"], active[0]["ts"])
-        self.assertEqual(states[-1]["status"], "stopping")
-        self.assertFalse(cfg.heartbeat_path.exists())
-        records = daemon.list_tasks(cfg)
-        self.assertEqual(records["pending"], [])
-        result = records["done"][0]
-        self.assertEqual(result["status"], "error" if should_fail else "ok")
-        self.assertEqual(result["output"], "[erro interno] ValueError: synthetic error" if should_fail else "finished")
-        self.assertEqual(len(result["tools"][0]["output"]), 1500)
+            with patch.object(daemon, "Agent", return_value=SimpleNamespace(run=run)), \
+                 patch.object(daemon.signal, "signal", side_effect=lambda sig, fn: handlers.update({sig: fn})), \
+                 patch.object(daemon, "_write_heartbeat", side_effect=publish), \
+                 patch.object(daemon, "Heartbeat", side_effect=lambda pub, err: Heartbeat(pub, err, .01)), \
+                 patch.object(daemon.time, "sleep", return_value=None), \
+                 self.assertRaises(SystemExit) as exit_info:
+                daemon.run_daemon(cfg)
+            self.assertEqual(exit_info.exception.code, 0)
+            self.assertTrue(refreshed.is_set())
+            active = [x for x in states if x["status"] == "running"]
+            self.assertGreaterEqual(len(active), 2)
+            self.assertTrue(all(x["task"] == task["id"] for x in active))
+            self.assertGreater(active[-1]["ts"], active[0]["ts"])
+            self.assertEqual(states[-1]["status"], "stopping")
+            self.assertFalse(cfg.heartbeat_path.exists())
+            records = daemon.list_tasks(cfg)
+            self.assertEqual(records["pending"], [])
+            result = records["done"][0]
+            self.assertEqual(result["status"], "error" if should_fail else "ok")
+            self.assertEqual(result["output"], "[erro interno] ValueError: synthetic error" if should_fail else "finished")
+            self.assertEqual(len(result["tools"][0]["output"]), 1500)
