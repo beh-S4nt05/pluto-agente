@@ -364,6 +364,14 @@ class OllamaManager:
             time.sleep(0.5)
         return {"ok": False, "msg": "Ollama subiu mas a API não respondeu em 40s — veja logs/ollama.log"}
 
+    def _wait_stopped(self, pid: int, timeout: float) -> bool:
+        deadline = time.monotonic() + timeout
+        while _pid_alive(pid):
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.3)
+        return True
+
     def stop(self) -> dict:
         if self.cfg.mock:
             return {"ok": True, "msg": "modo demonstração: nada a desligar"}
@@ -373,17 +381,18 @@ class OllamaManager:
             r = _run(["systemctl", "stop", "ollama"])
             if r.returncode != 0:
                 return {"ok": False, "msg": f"systemctl stop ollama falhou: {r.stderr.strip()}"}
+            if self.client.is_running():
+                return {"ok": False, "msg": "systemd parou o serviço, mas a API ainda responde"}
             return {"ok": True, "msg": "Ollama desligado (systemd)"}
         pid = self._spawned_pid()
         if _pid_alive(pid):
-            plataforma.matar(pid)
-            deadline = time.time() + 10
-            while time.time() < deadline:
-                if not _pid_alive(pid):
-                    break
-                time.sleep(0.3)
-            if _pid_alive(pid):
-                plataforma.matar(pid, forcado=True)
+            if not plataforma.matar(pid):
+                return {"ok": False, "msg": f"falha ao sinalizar Ollama (pid {pid})"}
+            if not self._wait_stopped(pid, 10):
+                if not plataforma.matar(pid, forcado=True) or not self._wait_stopped(pid, 5):
+                    return {"ok": False, "msg": f"encerramento do Ollama não confirmado (pid {pid})"}
+            if self.client.is_running():
+                return {"ok": False, "msg": "processo encerrado, mas a API do Ollama ainda responde"}
             self.cfg.ollama_pidfile.unlink(missing_ok=True)
             return {"ok": True, "msg": "Ollama desligado"}
         return {
@@ -395,7 +404,9 @@ class OllamaManager:
     def restart(self) -> dict:
         if self.cfg.mock:
             return {"ok": True, "msg": "modo demonstração: nada a reiniciar"}
-        self.stop()
+        stopped = self.stop()
+        if not stopped.get("ok"):
+            return stopped
         time.sleep(0.5)
         return self.start()
 
