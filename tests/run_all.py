@@ -1076,6 +1076,8 @@ class _FakeImap(_threading.Thread):
         self.sock = _socket.socket()
         self.sock.bind(("127.0.0.1", 0))
         self.sock.listen(4)
+        self.sock.settimeout(0.1)
+        self._closing = _threading.Event()
         self.port = self.sock.getsockname()[1]
         self.logins: list[list[str]] = []
         self.auths: list[str] = []          # strings SASL XOAUTH2 recebidas
@@ -1101,9 +1103,21 @@ class _FakeImap(_threading.Thread):
         ]
 
     def run(self):
-        while True:
-            conn, _ = self.sock.accept()
-            _threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+        try:
+            while not self._closing.is_set():
+                try:
+                    conn, _ = self.sock.accept()
+                except _socket.timeout:
+                    continue
+                _threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+        finally:
+            self.sock.close()
+
+    def stop(self):
+        self._closing.set()
+        self.join(timeout=2)
+        if self.is_alive():
+            raise RuntimeError("servidor de teste não encerrou")
 
     def _serve(self, conn):
         f = conn.makefile("rb")
@@ -1176,14 +1190,28 @@ class _FakeSmtp(_threading.Thread):
         self.sock = _socket.socket()
         self.sock.bind(("127.0.0.1", 0))
         self.sock.listen(4)
+        self.sock.settimeout(0.1)
+        self._closing = _threading.Event()
         self.port = self.sock.getsockname()[1]
         self.received: list[bytes] = []
         self.auth_cmds: list[str] = []
 
     def run(self):
-        while True:
-            conn, _ = self.sock.accept()
-            _threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+        try:
+            while not self._closing.is_set():
+                try:
+                    conn, _ = self.sock.accept()
+                except _socket.timeout:
+                    continue
+                _threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+        finally:
+            self.sock.close()
+
+    def stop(self):
+        self._closing.set()
+        self.join(timeout=2)
+        if self.is_alive():
+            raise RuntimeError("servidor de teste não encerrou")
 
     def _serve(self, conn):
         f = conn.makefile("rb")
@@ -1358,8 +1386,8 @@ def T40_email_mcp_e2e_imap_smtp_reais():
         assert "pw" not in enviado  # a senha nunca aparece no e-mail enviado
         mgr.stop_all()
     finally:
-        imap.sock.close()
-        smtp.sock.close()
+        imap.stop()
+        smtp.stop()
 
 
 @case
@@ -1498,7 +1526,7 @@ def T44_email_oauth_xoauth2_e2e():
         assert tok_srv.hits == hits_antes
         mgr.stop_all()
     finally:
-        imap.sock.close(); smtp.sock.close(); tok_srv.httpd.shutdown()
+        imap.stop(); smtp.stop(); tok_srv.httpd.shutdown()
 
 
 @case
@@ -1610,7 +1638,7 @@ def T47_email_somente_leitura_padrao():
         assert not res["ok"]
         mgr.stop_all()
     finally:
-        imap.sock.close(); smtp.sock.close()
+        imap.stop(); smtp.stop()
 
 
 @case
