@@ -145,4 +145,4 @@ def run_daemon(cfg: Config | None = None) -> None:
         heartbeat.close()
         log("=== Pluto Agente daemon encerrado ===")
         cfg.heartbeat_path.unlink(missing_ok=True)
-        sys.exit(0)
+    sys.exit(0)
