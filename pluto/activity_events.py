@@ -43,6 +43,10 @@ class JournalFull(RuntimeError):
     """Capacity reached; do not silently discard observations."""
 
 
+class ReplayGap(RuntimeError):
+    """The requested cursor predates compacted history."""
+
+
 class ActivityJournal:
     def __init__(self, data_dir, capacity=10000):
         if type(capacity) is not int or not 1 <= capacity <= 1000000:
@@ -61,6 +65,14 @@ class ActivityJournal:
                 state TEXT NOT NULL,
                 received_ms INTEGER NOT NULL,
                 UNIQUE(source, activity_id, sequence)
+            )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS compaction (
+                id INTEGER PRIMARY KEY CHECK(id=1), floor INTEGER NOT NULL
+            )""")
+            db.execute("INSERT OR IGNORE INTO compaction VALUES (1, 0)")
+            db.execute("""CREATE TABLE IF NOT EXISTS retired_sequences (
+                source TEXT NOT NULL, activity_id TEXT NOT NULL,
+                sequence INTEGER NOT NULL, PRIMARY KEY(source, activity_id)
             )""")
 
     def _connect(self):
@@ -81,6 +93,10 @@ class ActivityJournal:
                                              "observed_ms", "state")) != event.values():
                     raise ValueError("event_id collision")
                 return prior["cursor"]
+            retired = db.execute("SELECT sequence FROM retired_sequences WHERE source=? AND activity_id=?",
+                                 (event.source, event.activity_id)).fetchone()
+            if retired is not None and event.sequence <= retired["sequence"]:
+                raise ReplayGap("event sequence was retired")
             if db.execute("SELECT 1 FROM events WHERE source=? AND activity_id=? AND sequence=?",
                           (event.source, event.activity_id, event.sequence)).fetchone():
                 raise ValueError("sequence collision")
@@ -99,8 +115,11 @@ class ActivityJournal:
             raise ValueError("invalid limit")
         with closing(self._connect()) as db, db:
             db.execute("BEGIN")
+            floor = db.execute("SELECT floor FROM compaction WHERE id=1").fetchone()[0]
+            if after < floor:
+                raise ReplayGap("cursor predates retained history; request checkpoint")
             high = db.execute("SELECT COALESCE(MAX(cursor), 0) FROM events").fetchone()[0]
-            if after > high:
+            if after > max(high, floor):
                 raise ValueError("cursor exceeds journal")
             rows = db.execute("SELECT * FROM events WHERE cursor>? ORDER BY cursor LIMIT ?",
                               (after, limit))
@@ -108,18 +127,50 @@ class ActivityJournal:
 
     def snapshot(self, now_ms=None, stale_after_ms=5000):
         """Highest source sequence wins; stale is not a terminal state."""
+        return self.checkpoint(now_ms, stale_after_ms)["activities"]
+
+    def checkpoint(self, now_ms=None, stale_after_ms=5000):
+        """Read projection and replay cursor from one consistent transaction."""
         if now_ms is None:
             now_ms = time.time_ns() // 1_000_000
         if type(now_ms) is not int or not 1 <= now_ms <= MAX_INT:
             raise ValueError("invalid current time")
         if type(stale_after_ms) is not int or stale_after_ms <= 0:
             raise ValueError("invalid staleness threshold")
-        with closing(self._connect()) as db:
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN")
+            cursor = db.execute("SELECT COALESCE(MAX(cursor), 0) FROM events").fetchone()[0]
+            floor = db.execute("SELECT floor FROM compaction WHERE id=1").fetchone()[0]
             rows = db.execute("""SELECT e.* FROM events e
                 JOIN (SELECT source, activity_id, MAX(sequence) AS seq FROM events
                       GROUP BY source, activity_id) latest
                 ON e.source=latest.source AND e.activity_id=latest.activity_id
                    AND e.sequence=latest.seq ORDER BY e.source, e.activity_id""")
-            return [dict(row, stale=(row["observed_ms"] > now_ms or
-                                    now_ms - row["observed_ms"] > stale_after_ms))
-                    for row in rows]
+            return {"cursor": max(cursor, floor), "activities": [
+                dict(row, stale=(row["observed_ms"] > now_ms or
+                                 now_ms - row["observed_ms"] > stale_after_ms))
+                for row in rows]}
+
+    def compact(self, through_cursor):
+        """Explicitly compact acknowledged history, retaining each latest state."""
+        if type(through_cursor) is not int or not 0 <= through_cursor <= MAX_INT:
+            raise ValueError("invalid compaction cursor")
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            high = db.execute("SELECT COALESCE(MAX(cursor), 0) FROM events").fetchone()[0]
+            floor = db.execute("SELECT floor FROM compaction WHERE id=1").fetchone()[0]
+            if through_cursor > max(high, floor):
+                raise ValueError("cursor exceeds journal")
+            db.execute("""CREATE TEMP TABLE removed AS SELECT e.* FROM events e
+                WHERE e.cursor <= ? AND EXISTS (SELECT 1 FROM events newer
+                WHERE newer.source=e.source AND newer.activity_id=e.activity_id
+                  AND newer.sequence>e.sequence)""", (through_cursor,))
+            count, last = db.execute("SELECT COUNT(*), MAX(cursor) FROM removed").fetchone()
+            if not count:
+                return 0
+            db.execute("""INSERT INTO retired_sequences(source, activity_id, sequence)
+                SELECT source, activity_id, MAX(sequence) FROM removed GROUP BY source, activity_id
+                ON CONFLICT(source, activity_id) DO UPDATE SET sequence=MAX(sequence, excluded.sequence)""")
+            db.execute("DELETE FROM events WHERE cursor IN (SELECT cursor FROM removed)")
+            db.execute("UPDATE compaction SET floor=MAX(floor, ?) WHERE id=1", (last,))
+            return count
