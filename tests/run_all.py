@@ -10511,12 +10511,18 @@ def T238_gestor_financas_api_gui():
     assert c.post("/api/financas/regras", json={
         "padrao": "ifood", "categoria": "delivery"}).status_code == 200
     assert c.get("/api/financas/regras").get_json()["regras"]
+    # REGRESSÃO 11/12/2026: vencimento era "2026-12-10" hardcoded —
+    # passou no CI de 06/12 e apodreceu quando a data real passou do
+    # vencimento (fatura filtrada por vencimento >= hoje). Data de teste
+    # FUTURA tem que ser RELATIVA a hoje — nunca fixa.
+    from datetime import date, timedelta
+    venc_futura = (date.today() + timedelta(days=10)).isoformat()
     assert c.post("/api/financas/faturas", json={
-        "valor": "120", "vencimento": "2026-12-10",
+        "valor": "120", "vencimento": venc_futura,
         "conta": "Nubank"}).status_code == 200
     R = c.get("/api/financas/resumo?mes=2026-11").get_json()
     assert R["orcamentos"][0]["pct"] == 89 and R["orcamentos"][0]["alerta"]
-    assert len(R["faturas"]) == 1
+    assert len(R["faturas"]) == 1, R["faturas"]
 
     # ── importação CSV (multipart) + dedup
     csv = Path(tempfile.mkdtemp(prefix="t238-")) / "ext.csv"
