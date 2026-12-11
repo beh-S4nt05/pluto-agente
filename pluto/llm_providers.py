@@ -154,39 +154,31 @@ def _norm_args(a):
 
 
 def dlp_messages(messages: list[dict]) -> list[dict]:
-    """v6.4.2 (BLUEPRINT §5.4): TODO payload que sai da máquina passa
-    pelo DLP mascarar() — em nível de TRANSPORTE, defesa em
-    profundidade (quem já mascara não é afetado: é idempotente).
-    Código, segredos, CPF e e-mails viram [CÓDIGO LOCAL]/[REDACTED]."""
+    """Mask text before transport; an invalid filter result blocks egress."""
     try:
         from .varredura import mascarar
+        out = []
+        for m in messages:
+            if not isinstance(m, dict):
+                raise TypeError("mensagem inválida")
+            conteudo = m.get("content")
+            if conteudo is not None and not isinstance(conteudo, str):
+                raise TypeError("conteúdo não textual")
+            limpo = mascarar(conteudo or "")
+            if not isinstance(limpo, str):
+                raise TypeError("resultado DLP inválido")
+            out.append({**m, "content": limpo} if limpo != (conteudo or "") else dict(m))
+        return out
     except Exception:  # noqa: BLE001
-        return messages
-    out = []
-    for m in messages:
-        try:
-            conteudo = str(m.get("content") or "")
-            limpo = mascarar(conteudo)
-            if limpo != conteudo:
-                m = {**m, "content": limpo}
-        except Exception:  # noqa: BLE001
-            pass
-        out.append(m)
-    return out
+        raise OllamaError("DLP indisponível — envio externo bloqueado") from None
 
 
 def payload_sensivel(messages: list[dict]) -> bool:
-    """v6.4.2: o pedido contém código/segredo que o DLP censuraria?
-    (D2: análise de código é SEMPRE local — o externo nem tenta.)"""
+    """Unknown classification is sensitive: only the local path may run."""
     try:
-        from .varredura import mascarar
-    except Exception:  # noqa: BLE001
-        return False
-    for m in messages:
-        c = str(m.get("content") or "")
-        if mascarar(c) != c:
-            return True
-    return False
+        return dlp_messages(messages) != messages
+    except OllamaError:
+        return True
 
 
 class ExternalClient:

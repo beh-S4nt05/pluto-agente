@@ -145,11 +145,11 @@ class OllamaClient:
                     f"não consegui falar com o Ollama em {self.base_url} "
                     f"({exc.__class__.__name__}: {exc}). Verifique: pluto ollama status"
                 ) from exc
-        if r is None or r.status_code != 200:
-            detail = (r.text[:400] if r is not None else "sem resposta")
-            raise OllamaError(f"Ollama respondeu {getattr(r, 'status_code', '???')}: {detail}")
-
+        if r is None:
+            raise OllamaError("Ollama sem resposta")
         try:
+            if r.status_code != 200:
+                raise OllamaError(f"Ollama respondeu {r.status_code}: {r.text[:400]}")
             for line in r.iter_lines():
                 if cancel is not None and cancel.is_set():
                     return
@@ -157,22 +157,30 @@ class OllamaClient:
                     continue
                 try:
                     chunk = json.loads(line)
-                except json.JSONDecodeError:
+                except (json.JSONDecodeError, UnicodeDecodeError):
                     continue
+                if not isinstance(chunk, dict) or ("done" in chunk and type(chunk["done"]) is not bool):
+                    raise OllamaError("chunk inválido do Ollama")
                 if chunk.get("error"):
                     raise OllamaError(str(chunk["error"]))
                 yield chunk
-                if chunk.get("done"):
+                if chunk.get("done") is True:
                     return
+            if cancel is None or not cancel.is_set():
+                raise OllamaError("stream do Ollama terminou sem confirmação de conclusão")
         except requests.RequestException as exc:
             raise OllamaError(
                 f"a conexão com o Ollama caiu no meio da resposta "
                 f"({exc.__class__.__name__}) — o texto acima pode estar incompleto"
             ) from exc
+        finally:
+            r.close()
 
     def pull(self, model: str, on_progress: Callable[[dict], None] | None = None,
              cancel=None) -> None:
         """Baixa um modelo via /api/pull reportando progresso (cancelável)."""
+        if cancel is not None and cancel.is_set():
+            raise OllamaError(f"download de {model} cancelado pelo operador")
         try:
             r = requests.post(
                 f"{self.base_url}/api/pull",
@@ -180,18 +188,28 @@ class OllamaClient:
                 stream=True,
                 timeout=(10, 60 * 60 * 4),
             )
-            r.raise_for_status()
             try:
+                r.raise_for_status()
                 for line in r.iter_lines():
                     if cancel is not None and cancel.is_set():
                         raise OllamaError(f"download de {model} cancelado pelo operador")
                     if not line:
                         continue
-                    data = json.loads(line)
+                    try:
+                        data = json.loads(line)
+                    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                        raise OllamaError("resposta de download inválida") from exc
+                    if not isinstance(data, dict):
+                        raise OllamaError("resposta de download inválida")
                     if data.get("error"):
                         raise OllamaError(data["error"])
                     if on_progress:
                         on_progress(data)
+                    if data.get("status") == "success":
+                        return
+                if cancel is not None and cancel.is_set():
+                    raise OllamaError(f"download de {model} cancelado pelo operador")
+                raise OllamaError(f"download de {model} terminou sem confirmação de sucesso")
             finally:
                 r.close()
         except requests.RequestException as exc:
