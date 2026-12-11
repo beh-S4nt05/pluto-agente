@@ -80,8 +80,11 @@ class Sistema(BaseTool):
     def test_sys_info(self):
         r = self._run("sys_info", {})
         self.assertTrue(r["ok"])
+        # campos presentes nos 3 SOs (memória/carga vêm de /proc —
+        # só Linux; lição do CI 48701218124: verde local ≠ verde CI)
         self.assertIn("sistema", r["output"])
-        self.assertIn("memória", r["output"])
+        self.assertIn("python", r["output"])
+        self.assertIn("arquitetura", r["output"])
 
     def test_run_command_echo(self):
         r = self._run("run_command", {"command": "echo pluto-ok"})
