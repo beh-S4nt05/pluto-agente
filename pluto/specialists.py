@@ -251,15 +251,19 @@ def invocar(cfg, nome: str, caso: str, _pool=None, raiz: Path | None = None,
                                    f"desativado; pipeline segue sem ele")
             _auditar(cfg, resultado)
             return resultado
-    pool = _pool or Pool(cfg)
-    mensagens = [{"role": "system", "content": _system_prompt(cfg, nome)}]
-    # R6/D2: provedores externos NUNCA recebem código/segredos do caso
-    caso_ext = None
+    # R6/D2: se o filtro falhar, nenhum payload pode seguir ao pool.
     try:
         from .varredura import mascarar
         caso_ext = mascarar(caso)
+        if not isinstance(caso_ext, str):
+            raise TypeError("resultado DLP inválido")
     except Exception:  # noqa: BLE001
-        caso_ext = caso
+        resultado["motivo"] = "falha no filtro DLP — invocação bloqueada"
+        resultado["latencia_s"] = round(time.time() - t0, 2)
+        _auditar(cfg, resultado)
+        return resultado
+    pool = _pool or Pool(cfg)
+    mensagens = [{"role": "system", "content": _system_prompt(cfg, nome)}]
 
     provedor, texto = pool.invocar(mensagens + [
         {"role": "user", "content": "CASO:\n" + caso_ext}])
