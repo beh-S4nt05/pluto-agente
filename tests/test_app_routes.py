@@ -46,10 +46,8 @@ PUBLICAS = {"/", "/contas", "/financas", "/fluxos",
 PULADAS = {"/static/<path:filename>", "/api/logs/stream",
            "/api/agent/<action>", "/api/mcp/start", "/api/mcp/restart",
            "/api/hooks/<sid>", "/api/<path:_rest>"}
-# com token TAMBÉM pula: /api/especialistas demora 166s (disponiveis()
-# roda exames de competência de verdade) — ACHADO DE PERFORMANCE
-# registrado; a rota é provada 401-sem-token no walk de fronteira.
-PULADAS_COM_TOKEN = PULADAS | {"/api/especialistas"}
+# Estado dos especialistas agora é passivo e participa da caminhada.
+PULADAS_COM_TOKEN = PULADAS
 
 
 def _regra_getavel(rule: str) -> str:
@@ -98,6 +96,18 @@ class BaseWalk(unittest.TestCase):
 
 
 class WalkGet(BaseWalk):
+    def test_especialistas_get_nao_executa_exames(self):
+        from unittest.mock import patch
+        from pluto import specialists
+        arq = specialists._arquivo_exames(self.cfg)
+        with patch.object(specialists, "exame", side_effect=AssertionError("exame indevido")):
+            r = self.c.get("/api/especialistas", headers={"X-Pluto-Token": TOKEN})
+        self.assertEqual(r.status_code, 200)
+        itens = r.get_json()["especialistas"]
+        self.assertEqual({i["nome"] for i in itens}, set(specialists.ESPECIALISTAS))
+        self.assertTrue(all(i["exame"]["aprovado"] is None for i in itens))
+        self.assertFalse(arq.exists())
+
     def test_get_sem_token_bloqueia_toda_api(self):
         # 401 EXATO em toda rota protegida — fronteira fechada por rota
         for rule in self._rotas("GET", com_token=False):

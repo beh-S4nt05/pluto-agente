@@ -1,0 +1,7 @@
+# Estado passivo dos especialistas — 11/12/2026
+
+Base bf4fb4b8333ef7a39d2d3c4f0997736ed0961046; CI 48801074058/job 150038934349: 262/262 + 299/299; 77,09% (11.379/14.760), gate 89% reprovado. Ponto de performance documentado no commit a45b63e e no teste de caminhada: GET /api/especialistas demorou 166 s em observação anterior. Inspeção confirmou que o handler executava disponiveis(), que chama exame() e pode invocar LLM. Não foi reproduzida a medição de 166 s neste ambiente.
+
+Mudança: snapshot local passivo, sem inferência, sem gravação, com estado aprovado/reprovado/desconhecido (null). Cache ilegível, não objeto ou entrada sem booleano válido não comprova aprovação. Exame ativo permanece em disponiveis()/exame() para preservar contrato anterior. GUI distingue os três estados; caminhada autenticada volta a incluir a rota. Não altera permissões nem autoriza especialista sem exame.
+
+Validação local Linux Python 3.13.5: 4/4 testes em 0,006 s, py_compile aprovado. Harness contém a cauda original de specialists.py verificada por blob 13871ce31523e1a65b456b8864d0753b8f3d4618, cauda corrigida 8e54d96591b67b85de438b081bbbc5c311b8ac8d; catálogo e invocação substituídos por fixtures. Teste idêntico ao remoto 1e2e1fac7bd135bf6ecb1940771ed7b14698c4aa. DNS github.com indisponível para clone local; integração Flask/GUI, Ruff e nova cobertura global aguardam CI. Nenhuma inferência real; não declarar ganho de latência medido. Gate 89% intacto.

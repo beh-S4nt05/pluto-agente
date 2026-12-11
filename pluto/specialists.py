@@ -314,14 +314,11 @@ _EXAME_REQUISITO = {          # palavra que PRECISA aparecer no veredito
 def exame(cfg, nome: str, _pool=None, forcar: bool = False) -> dict:
     """Casos-ouro com resposta conhecida; resultado em cache (risco #14)."""
     arq = _arquivo_exames(cfg)
-    cache: dict = {}
-    try:
-        cache = json.loads(arq.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
-        pass
+    cache = _ler_cache_exames(cfg)
     chave = f"{nome}"
-    if not forcar and cache.get(chave, {}).get("aprovado"):
-        return cache[chave]
+    anterior = cache.get(chave)
+    if not forcar and isinstance(anterior, dict) and anterior.get("aprovado") is True:
+        return anterior
     caso = ESPECIALISTAS[nome]["pergunta_exame"]
     r = invocar(cfg, nome, caso, _pool=_pool, pular_exame=True)
     aprovado = bool(r.get("ok"))
@@ -351,4 +348,28 @@ def disponiveis(cfg) -> list[dict]:
         out.append({"nome": nome, "missao": kit["missao"],
                     "skill": kit["skill"] or "(kit interno)",
                     "exame": ex})
+    return out
+
+
+def _ler_cache_exames(cfg) -> dict:
+    """Lê apenas o cache local; conteúdo inválido não comprova exame."""
+    try:
+        cache = json.loads(_arquivo_exames(cfg).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return cache if isinstance(cache, dict) else {}
+
+
+def estado_especialistas(cfg) -> list[dict]:
+    """Snapshot passivo: não invoca LLM, não faz exames nem grava cache."""
+    cache = _ler_cache_exames(cfg)
+    out = []
+    for nome, kit in ESPECIALISTAS.items():
+        ex = cache.get(nome)
+        if not isinstance(ex, dict) or type(ex.get("aprovado")) is not bool:
+            ex = {"aprovado": None, "motivo": "exame ainda não registrado"}
+        else:
+            ex = {k: ex[k] for k in ("aprovado", "motivo", "provedor", "ts") if k in ex}
+        out.append({"nome": nome, "missao": kit["missao"],
+                    "skill": kit["skill"] or "(kit interno)", "exame": ex})
     return out

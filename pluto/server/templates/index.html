@@ -2621,9 +2621,10 @@ async function loadAgentes(){
     $("esp-badge").textContent = okN + "/" + esp.length + " exames ok";
     $("esp-list").innerHTML = esp.map(e=>{
       const ok = e.exame && e.exame.aprovado;
+      const label = ok === true ? '✔ exame ok' : ok === false ? '✖ exame reprovado' : '— exame não registrado';
       return '<div style="padding:6px 0;border-bottom:1px solid rgba(128,128,128,.25)">'
         +'<b>'+esc(e.nome)+'</b> <span class="hint">'+esc(e.skill)+'</span>'
-        +'<span style="float:right" class="'+(ok?'hint':'hint')+'">'+(ok?'✔ exame ok':'✖ exame pendente')+'</span></div>';
+        +'<span style="float:right" class="'+(ok?'hint':'hint')+'">'+esc(label)+'</span></div>';
     }).join("") || '<p class="hint">nenhum especialista</p>';
   }catch(_){}
   try{
