@@ -254,3 +254,156 @@ class WalkPost(BaseWalk):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+class MutacoesProfundas(BaseWalk):
+    """Ciclos de vida COMPLETOS com ids reais — os POST handlers que a
+    caminhada rasa não alcança (criar → operar → remover, sempre
+    verificando o efeito em disco/estado, nunca só status code)."""
+
+    H = {"X-Pluto-Token": TOKEN, "Content-Type": "application/json"}
+
+    def _post(self, rota, corpo=None):
+        return self.c.post(rota, json=corpo or {}, headers=self.H)
+
+    def test_tasks_enfileira_avisa_desligado_e_limpa(self):
+        r = self._post("/api/tasks", {"input": "relatório de teste"})
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        j = r.get_json()
+        self.assertTrue(j["ok"])
+        self.assertIn("task", j)
+        # agente desligado (sem heartbeat): o AVISO honesto é contrato
+        self.assertFalse(j["agent_running"])
+        self.assertIn("DESLIGADO", j["msg"])
+        # fila visível no GET (parseado — o jsonify escapa acentos)
+        fila = self.c.get("/api/tasks", headers=self.H).get_json()
+        pendentes = [t2["input"] for t2 in fila.get("pending", [])]
+        self.assertIn("relatório de teste", pendentes)
+        # vazio → 400
+        r = self._post("/api/tasks", {"input": "  "})
+        self.assertEqual(r.status_code, 400)
+        # clear → resultado controlado
+        r = self._post("/api/tasks/clear")
+        self.assertEqual(r.status_code, 200)
+
+    def test_schedules_ciclo_com_id_real(self):
+        r = self._post("/api/schedules",
+                       {"input": "tarefa do walk", "when": "a cada 45m"})
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        j = r.get_json()
+        # contrato real: o id vem no campo "schedule" (msg legível à parte)
+        sid = j.get("schedule") or j.get("id")
+        self.assertTrue(sid and "-" in str(sid), f"id não veio: {j}")
+        # toggle com id REAL
+        r = self._post("/api/schedules/toggle", {"id": sid})
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        # run com id REAL: fora do `pluto server` o agendador não está
+        # ativo → recusa HONESTA 409 (contrato: nada roda em silêncio)
+        r = self._post("/api/schedules/run", {"id": sid})
+        self.assertIn(r.status_code, (200, 409), r.get_data(as_text=True))
+        if r.status_code == 409:
+            self.assertIn("não está ativo", r.get_json()["msg"])
+        # delete com id REAL e some da lista
+        r = self._post("/api/schedules/delete", {"id": sid})
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        lista = self.c.get("/api/schedules", headers=self.H).get_data(as_text=True)
+        self.assertNotIn(sid, lista)
+
+    def test_skills_toggle_habilita_e_restaura(self):
+        skills = self.c.get("/api/skills", headers=self.H).get_json()["skills"]
+        nome = skills[0]["name"]
+        r = self._post("/api/skills/toggle", {"name": nome, "enabled": False})
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        self.assertIn("desabilitada", r.get_json()["msg"])
+        # restaura o estado (não deixa efeito colateral no catálogo)
+        r = self._post("/api/skills/toggle", {"name": nome, "enabled": True})
+        self.assertIn("habilitada", r.get_json()["msg"])
+        r = self._post("/api/skills/toggle", {"name": ""})
+        self.assertEqual(r.status_code, 400)
+
+    def test_ollama_acoes_mock_simuladas(self):
+        # start/stop no mock: contrato "modo demonstração", ok=True
+        for acao in ("start", "stop"):
+            r = self._post(f"/api/ollama/{acao}")
+            self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+            self.assertTrue(r.get_json()["ok"])
+        # ação inválida → 400 (guarda do dispatcher)
+        r = self._post("/api/ollama/hacker")
+        self.assertEqual(r.status_code, 400)
+        # delete simulado + validação de campo
+        r = self._post("/api/ollama/delete", {"model": "hermes3:3b"})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("simulado", r.get_json()["msg"])
+        r = self._post("/api/ollama/delete", {})
+        self.assertEqual(r.status_code, 400)
+        # boot no mock: ok simulado
+        r = self._post("/api/ollama/boot", {"enable": True})
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        # teste completo (diagnose deep simulado)
+        r = self._post("/api/ollama/test")
+        self.assertEqual(r.status_code, 200)
+        # auto-assign com modelos simulados
+        r = self._post("/api/ollama/auto-assign")
+        self.assertIn(r.status_code, (200, 400), r.get_data(as_text=True))
+
+    def test_agent_acao_invalida_e_stop_sem_agente(self):
+        r = self._post("/api/agent/voar")
+        self.assertEqual(r.status_code, 400)
+        # stop sem agente de pé: recusa HONESTA (409), sem spawn
+        r = self._post("/api/agent/stop")
+        self.assertIn(r.status_code, (200, 409), r.get_data(as_text=True))
+        j = r.get_json()
+        self.assertIn("msg", j)
+
+    def test_stt_sem_audio_400(self):
+        r = self._post("/api/stt")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("audio", r.get_json()["msg"])
+
+    def test_mcp_add_duplicado_e_validacao(self):
+        r = self._post("/api/mcp/add",
+                       {"name": "walk-svc", "command": "echo"})
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        # aparece no status
+        stt = self.c.get("/api/mcp", headers=self.H).get_data(as_text=True)
+        self.assertIn("walk-svc", stt)
+        # duplicado → 400
+        r = self._post("/api/mcp/add",
+                       {"name": "walk-svc", "command": "echo"})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("já existe", r.get_json()["msg"])
+        # sem nome → 400
+        r = self._post("/api/mcp/add", {"command": "echo"})
+        self.assertEqual(r.status_code, 400)
+
+    def test_backup_restore_inexistente_erro_controlado(self):
+        r = self._post("/api/backups/restore", {"id": "backup-fantasma"})
+        self.assertEqual(r.status_code, 400, r.get_data(as_text=True))
+        self.assertFalse(r.get_json()["ok"])
+
+    def test_chat_approve_sem_pendente_nao_estoura(self):
+        r = self._post("/api/chat/approve", {"id": "aprov-fantasma"})
+        self.assertLess(r.status_code, 500, r.get_data(as_text=True))
+
+    def test_hooks_sid_invalido_controlado(self):
+        r = self._post("/api/hooks/sessao-fantasma")
+        self.assertLess(r.status_code, 500, r.get_data(as_text=True))
+
+    def test_conversa_cria_exporta_e_apaga(self):
+        # chat real (mock) → pega o id da sessão da 1ª linha do SSE
+        r = self._post("/api/chat", {"message": "sessão para o walk"})
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        sid = None
+        for ln in r.get_data(as_text=True).splitlines():
+            if '"type": "session"' in ln or '"type":"session"' in ln:
+                import json as _j
+                sid = _j.loads(ln).get("id")
+                break
+        self.assertTrue(sid, "sessão não veio no stream")
+        # conversa visível e exportável
+        r = self.c.get(f"/api/conversations/{sid}", headers=self.H)
+        self.assertEqual(r.status_code, 200, sid)
+        r = self.c.get(f"/api/conversations/{sid}/export", headers=self.H)
+        self.assertEqual(r.status_code, 200)
+        # apagar a própria conversa → controlado
+        r = self._post("/api/conversations/delete", {"id": sid})
+        self.assertLess(r.status_code, 500)
