@@ -251,15 +251,19 @@ def invocar(cfg, nome: str, caso: str, _pool=None, raiz: Path | None = None,
                                    f"desativado; pipeline segue sem ele")
             _auditar(cfg, resultado)
             return resultado
-    pool = _pool or Pool(cfg)
-    mensagens = [{"role": "system", "content": _system_prompt(cfg, nome)}]
-    # R6/D2: provedores externos NUNCA recebem código/segredos do caso
-    caso_ext = None
+    # R6/D2: se o filtro falhar, nenhum payload pode seguir ao pool.
     try:
         from .varredura import mascarar
         caso_ext = mascarar(caso)
+        if not isinstance(caso_ext, str):
+            raise TypeError("resultado DLP inválido")
     except Exception:  # noqa: BLE001
-        caso_ext = caso
+        resultado["motivo"] = "falha no filtro DLP — invocação bloqueada"
+        resultado["latencia_s"] = round(time.time() - t0, 2)
+        _auditar(cfg, resultado)
+        return resultado
+    pool = _pool or Pool(cfg)
+    mensagens = [{"role": "system", "content": _system_prompt(cfg, nome)}]
 
     provedor, texto = pool.invocar(mensagens + [
         {"role": "user", "content": "CASO:\n" + caso_ext}])
@@ -314,14 +318,11 @@ _EXAME_REQUISITO = {          # palavra que PRECISA aparecer no veredito
 def exame(cfg, nome: str, _pool=None, forcar: bool = False) -> dict:
     """Casos-ouro com resposta conhecida; resultado em cache (risco #14)."""
     arq = _arquivo_exames(cfg)
-    cache: dict = {}
-    try:
-        cache = json.loads(arq.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
-        pass
+    cache = _ler_cache_exames(cfg)
     chave = f"{nome}"
-    if not forcar and cache.get(chave, {}).get("aprovado"):
-        return cache[chave]
+    anterior = cache.get(chave)
+    if not forcar and isinstance(anterior, dict) and anterior.get("aprovado") is True:
+        return anterior
     caso = ESPECIALISTAS[nome]["pergunta_exame"]
     r = invocar(cfg, nome, caso, _pool=_pool, pular_exame=True)
     aprovado = bool(r.get("ok"))
@@ -351,4 +352,28 @@ def disponiveis(cfg) -> list[dict]:
         out.append({"nome": nome, "missao": kit["missao"],
                     "skill": kit["skill"] or "(kit interno)",
                     "exame": ex})
+    return out
+
+
+def _ler_cache_exames(cfg) -> dict:
+    """Lê apenas o cache local; conteúdo inválido não comprova exame."""
+    try:
+        cache = json.loads(_arquivo_exames(cfg).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return cache if isinstance(cache, dict) else {}
+
+
+def estado_especialistas(cfg) -> list[dict]:
+    """Snapshot passivo: não invoca LLM, não faz exames nem grava cache."""
+    cache = _ler_cache_exames(cfg)
+    out = []
+    for nome, kit in ESPECIALISTAS.items():
+        ex = cache.get(nome)
+        if not isinstance(ex, dict) or type(ex.get("aprovado")) is not bool:
+            ex = {"aprovado": None, "motivo": "exame ainda não registrado"}
+        else:
+            ex = {k: ex[k] for k in ("aprovado", "motivo", "provedor", "ts") if k in ex}
+        out.append({"nome": nome, "missao": kit["missao"],
+                    "skill": kit["skill"] or "(kit interno)", "exame": ex})
     return out

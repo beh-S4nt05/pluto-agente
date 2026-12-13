@@ -39,10 +39,7 @@
 ## 5. Qualidade e release
 - [ ] ruff `E9,F,B,PLE` limpo · `pluto varredura --tudo` sem críticos ·
       `gen_doc.py` regenerado (depois de CHANGELOG/VERSION).
-- [ ] **Gate de cobertura F0** (RF-INF-06): `coverage run --source=pluto
-      tests/run_all.py` + `coverage report --fail-under=<floor>` verde —
-      floor do ratchet = máximo já alcançado −2 pts (66% na v9.0.0;
-      **só sobe, nunca desce**).
+- [ ] **Gate obrigatório de cobertura ≥ 89%** (RF-INF-06): executar suíte principal e descoberta `test_*.py` com `coverage run --parallel-mode --source=pluto`, combinar, gerar JSON, verificar razão exata e executar `coverage report --precision=2 --fail-under=89`. Não reduzir escopo. CI e release devem usar a mesma medição.
 - [ ] CI verde nos **4 jobs** no commit da tag (a tag roda os MESMOS
       portões no release.yml antes de publicar o zip).
 - [ ] Tag anotada `vX.Y.Z` com mensagem de marco · push · release.yml

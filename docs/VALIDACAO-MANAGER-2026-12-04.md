@@ -1,0 +1,9 @@
+# Diagnóstico do gerenciador do daemon — 04/12/2026
+
+Base PR25 00d2ad10b366e604531f317e0878ac1228b0e1f7. CI PR26 47340471040/job 145066683142: manager 54/276 (19,57%), global 68,68%. Inspeção de manager.py (blob 6c86a052a75175d92bf6d0cad071512b1846a4c6) e reprodução local de métodos extraídos: heartbeat JSON não-objeto causava AttributeError, timestamps inválidos TypeError, horário futuro não era marcado stale, restart ignorava falha de stop, stop reportava sucesso após tentativa de força sem confirmar morte. Teste inicial: 5 casos com 6 falhas e 6 erros de subcasos. 
+
+Correção: validação do objeto/PID; status desconhecido e stale para heartbeat inválido existente; bloqueio de start/stop nesse caso, sem apagar evidência; timestamp inválido/futuro sinalizado stale; espera monotônica limitada para confirmar morte; não apagar heartbeat quando encerramento não confirmado; restart não inicia se stop falhar. Não amplia autoridade.
+
+Validação local: 6/6 em 0,011 s, Linux/Python 3.13.5, arquivos temporários e mocks de liveness, sinais, relógio e Popen. O ambiente não resolve github.com; foi executada extração manual dos métodos DaemonManager com dependências substituídas, não o módulo integral instalado. Teste local idêntico ao remoto (blob 2f14fc8ac8a86a35005d716bfa5ea56ae28ed7c6); código remoto revisado após escrita, blob f28a5526ea2afa5dbd474dadc7789f6d3af72367. Nenhuma cobertura do manager completo ou global nova é declarada. CI integral pendente.
+
+Limites: identidade do processo além de PID, PID reutilizado, corrida entre gerenciadores, validação de liveness e permissões em SO real, ciclo de vida do OllamaManager e data_dir customizado ainda exigem testes/correções. Bloquear start quando heartbeat inválido é decisão conservadora: operador deve confirmar o processo e recuperar o arquivo. Sem sinais reais enviados. Gate global 89% e revisão obrigatórios.

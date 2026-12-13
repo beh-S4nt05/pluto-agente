@@ -12,7 +12,7 @@ from pathlib import Path
 import yaml
 
 APP_NAME = "pluto-agent"
-VERSION = "9.0.0"       # v9.0.0 — O Secretário (release 12/11/2026)
+VERSION = "9.1.0-dev"   # v9.1.0-dev — fundação operacional + ratchet de cobertura (89% na tag)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 DEFAULTS = {

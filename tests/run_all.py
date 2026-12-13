@@ -10511,12 +10511,18 @@ def T238_gestor_financas_api_gui():
     assert c.post("/api/financas/regras", json={
         "padrao": "ifood", "categoria": "delivery"}).status_code == 200
     assert c.get("/api/financas/regras").get_json()["regras"]
+    # REGRESSÃO 11/12/2026: vencimento era "2026-12-10" hardcoded —
+    # passou no CI de 06/12 e apodreceu quando a data real passou do
+    # vencimento (fatura filtrada por vencimento >= hoje). Data de teste
+    # FUTURA tem que ser RELATIVA a hoje — nunca fixa.
+    from datetime import date, timedelta
+    venc_futura = (date.today() + timedelta(days=10)).isoformat()
     assert c.post("/api/financas/faturas", json={
-        "valor": "120", "vencimento": "2026-12-10",
+        "valor": "120", "vencimento": venc_futura,
         "conta": "Nubank"}).status_code == 200
     R = c.get("/api/financas/resumo?mes=2026-11").get_json()
     assert R["orcamentos"][0]["pct"] == 89 and R["orcamentos"][0]["alerta"]
-    assert len(R["faturas"]) == 1
+    assert len(R["faturas"]) == 1, R["faturas"]
 
     # ── importação CSV (multipart) + dedup
     csv = Path(tempfile.mkdtemp(prefix="t238-")) / "ext.csv"
@@ -10935,12 +10941,44 @@ def T242_pipeline_ci_gates():
     assert "ruff check" in txt and "tests/run_all.py" in txt
     assert "varredura" in txt and "PYTHONUTF8" in txt  # PT-BR no Windows
 
-    # Release: só em tag v*; repete os portões; zip + GitHub Release
+    # Release: só em tag v*; reutiliza os portões e depende do sucesso.
     onr = _on(doc_rel)
     assert onr and onr["push"]["tags"], onr
+    assert "workflow_call" in on
+    jobs = doc_rel["jobs"]
+    assert jobs["validar"]["uses"] == "./.github/workflows/ci.yml"
+    assert jobs["release"]["needs"] == "validar"
+    assert doc_rel["permissions"]["contents"] == "read"
+    assert jobs["release"]["permissions"]["contents"] == "write"
     txr = rel.read_text(encoding="utf-8")
-    assert "contents: write" in txr and "git archive" in txr
-    assert "gh release create" in txr and "tests/run_all.py" in txr
+    assert "git archive" in txr and "gh release create" in txr
+    assert "--verify-tag" in txr
+    # V9.1.0 ratchet (decisão do operador 13/12/2026, issue #24): floor
+    # atual no gate + escada documentada — o pino CONFERE que o ci.yml
+    # e o docs/RATCHET-COBERTURA-*.md concordam entre si (floor único).
+    import re as _re_r
+    m_floor = _re_r.search(r"100\*c>=(\d+)\*n", txt)
+    assert m_floor, "gate de cobertura sem floor no ci.yml"
+    ratch = sorted(Path("docs").glob("RATCHET-COBERTURA-*.md"))
+    assert ratch, "docs/RATCHET-COBERTURA-*.md não existe"
+    escada = ratch[-1].read_text(encoding="utf-8")
+    m_doc = _re_r.search(r"\| 1 \| \*\*(\d+)%\*\*", escada)
+    assert m_doc, "degrau 1 (floor) não está na tabela do ratchet"
+    assert m_floor.group(1) == m_doc.group(1), (
+        f"floor do ci.yml ({m_floor.group(1)}%) difere do degrau 1 do "
+        f"ratchet ({m_doc.group(1)}%) — gate e documento têm que concordar")
+    assert "89% na tag" in escada or "89%" in escada, "meta 89% sumiu da escada"
+    assert "coverage combine" in txt
+    assert "coverage-report.json" in txt and "actions/upload-artifact@v4" in txt
+    assert "Confirmar sandbox real" in txt
+    steps = doc_ci["jobs"]["testes"]["steps"]
+    com = next(s for s in steps if "suítes com cobertura" in s.get("name", ""))
+    sem = next(s for s in steps if "suítes (demais" in s.get("name", ""))
+    assert com["if"] == "runner.os == 'Linux' && matrix.python-version == '3.13'"
+    assert sem["if"] == "runner.os != 'Linux' || matrix.python-version != '3.13'"
+    for s in (com, sem):
+        assert s["run"].count("tests/run_all.py") == 1
+        assert s["run"].count("unittest discover") == 1
 
     # `pluto gates`: subcomando registrado e despachando (binário real)
     r = subprocess.run(_pluto_bin() + ["gates", "--lista"], cwd=ROOT,
@@ -12393,7 +12431,7 @@ def T261_docs_e_perfis_da_auditoria():
     nunca são 'forte'; 'improved-chat'/'promptist-7b' não pegam 'pro'
     por substring) e a função morta solicitar_escalada foi REMOVIDA
     (auto-escalonamento com aval = backlog declarado). M11: versão
-    9.0.0 coerente (config+pyproject, SEM sufixo dev na release),
+    9.1.0-dev coerente (config+pyproject, CICLO em curso),
     waitress no requirements,
     CHANGELOG com a entrada v9, README em dia. M12: diretrizes/
     roadmap/mapa versionados NO REPO com numeração corrigida. M8:
@@ -12412,18 +12450,17 @@ def T261_docs_e_perfis_da_auditoria():
     assert not hasattr(CAP, "solicitar_escalada"), \
         "função morta voltou (auditoria M9: ligar ou remover)"
 
-    # ── M11: versão e dependências coerentes (RELEASE: sem sufixo dev —
-    # o pino acompanha o ciclo: dev durante o desenvolvimento, limpo na tag)
-    assert VERSION == "9.0.0", VERSION
+    # ── M11: versão e dependências coerentes (CICLO v9.1.0-dev em curso:
+    # o pino acompanha o ciclo — dev durante o desenvolvimento, limpo na tag)
+    assert VERSION == "9.1.0-dev", VERSION
     pyproject = Path("pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "9.0.0"' in pyproject, "pyproject não é 9.0.0"
-    assert ".dev0" not in pyproject and "dev até a tag" not in pyproject, \
-        "sufixo dev sobrou no pyproject"
+    assert 'version = "9.1.0.dev0"' in pyproject, "pyproject não é 9.1.0.dev0"
+    assert 'version = "9.0.0"' not in pyproject, "versão da release sobrou"
     assert "waitress" in Path("requirements.txt").read_text(encoding="utf-8")
     changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## v9.0.0 —" in changelog[:400], "entrada v9.0.0 não está no topo"
-    assert "em desenvolvimento" not in changelog[:400], \
-        "header dev ainda no topo do CHANGELOG"
+    assert "## v9.1.0-dev" in changelog[:400], "entrada v9.1.0-dev não está no topo"
+    assert "RATCHET" in changelog[:1200], "decisão do ratchet não está no topo"
+    assert "## v9.0.0 —" in changelog, "entrada v9.0.0 (release) sumiu"
     readme = Path("README.md").read_text(encoding="utf-8")
     # P0.1 lote 5: 262 (T262 = inventário do url_map)
     assert "v9.0.0" in readme and "262 testes" in readme

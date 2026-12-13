@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pluto-agent"
-version = "9.0.0"       # v9.0.0 — O Secretário (release 12/11/2026)
+version = "9.1.0.dev0"  # v9.1.0-dev: fundação operacional; tag v9.1.0 com cobertura 89%
 classifiers = [
   "Operating System :: POSIX :: Linux",
   "Operating System :: MacOS",

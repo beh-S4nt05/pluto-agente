@@ -4,9 +4,15 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   testes:
@@ -17,117 +23,91 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ["3.13"]
         include:
-          # P8.3 (auditoria M11): pyproject promete >=3.9 — o CI agora
-          # cobre 3.11 + 3.13 no Linux (3.9/3.10: declarado como análise
-          # estática em docs/PORTABILIDADE.md)
+          # 3.9/3.10: análise estática; Linux 3.11/3.13: execução real.
           - os: ubuntu-latest
             python-version: "3.11"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
-      # PT-BR no console do Windows não pode morrer em UnicodeEncodeError
       PYTHONUTF8: "1"
       PLUTO_MOCK: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
 
-      # V9.0.0 (P6): bwrap no runner Linux — a suíte (T251) prova a
-      # jaula de kernel DE VERDADE em cada push (escrever fora falha,
-      # net off não conecta). Sem bwrap (win/mac) a suíte degrada honesta.
-      # Ubuntu 24.04 restringe userns não-privilegiado (AppArmor) —
-      # libera no runner para o probe funcionar (lição do run 42555505782).
       - name: Instalar bubblewrap (Linux — prova do sandbox)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update -q && sudo apt-get install -y --no-install-recommends bubblewrap
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends bubblewrap
+          if sysctl kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
           bwrap --version
-          bwrap --ro-bind / / --dev /dev --proc /proc true && echo "userns OK" || echo "userns BLOQUEADO"
+          bwrap --ro-bind / / --dev /dev --proc /proc -- true
 
       - name: Instalar (pacote + ruff + coverage)
         run: |
           python -m pip install --upgrade pip
-          pip install -e .
-          pip install ruff coverage
+          python -m pip install -e .
+          python -m pip install ruff coverage
+          python -m pip check
+
+      - name: Confirmar sandbox real (Linux)
+        if: runner.os == 'Linux'
+        run: python -c "from pluto.sandbox_kernel import probe; nivel=probe(); print('Sandbox:', nivel); raise SystemExit(0 if nivel in ('kernel', 'seccomp') else 1)"
 
       - name: "Portão 1/4 — ruff (lint)"
-        run: ruff check --select E9,F,B,PLE .
+        run: python -m ruff check --select E9,F,B,PLE .
 
-      - name: "Portão 2/4 — suíte (tests/run_all.py)"
-        run: python tests/run_all.py
+      # Uma execução por suíte e por ambiente. O job canônico mede
+      # cobertura durante a própria execução, não repete os testes.
+      - name: "Portão 2/4 — suítes com cobertura (Ubuntu 3.13)"
+        if: runner.os == 'Linux' && matrix.python-version == '3.13'
+        run: |
+          python -m coverage erase
+          python -m coverage run --parallel-mode --source=pluto tests/run_all.py
+          python -m coverage run --parallel-mode --source=pluto -m unittest discover -s tests -p "test_*.py" -v
         timeout-minutes: 20
 
-      - name: "Regressão de snapshot da memória"
-        run: python -m unittest discover -s tests -p "test_memory_snapshot.py" -v
-        
-      - name: "Regressão do cache incremental do vault"
-        run: python -m unittest discover -s tests -p "test_vault_cache.py" -v
-        
-      - name: "Regressão RAG — postings e compatibilidade"
-        run: python -m unittest discover -s tests -p "test_knowledge_postings.py" -v
+      - name: "Portão 2/4 — suítes (demais ambientes)"
+        if: runner.os != 'Linux' || matrix.python-version != '3.13'
+        run: |
+          python tests/run_all.py
+          python -m unittest discover -s tests -p "test_*.py" -v
+        timeout-minutes: 20
 
       - name: "Benchmark sintético — smoke"
         run: python -m benchmarks.baseline --files 100 --repeat 3
 
-      - name: "Regressão de segurança da API (Fase 1)"
-        run: python -m unittest discover -s tests -p "test_security_phase1.py" -v
-
-      - name: "Regressão do sandbox — caminhos sensíveis"
-        run: python -m unittest discover -s tests -p "test_security_sandbox_paths.py" -v
-
-      - name: "Regressão web_fetch — SSRF"
-        run: python -m unittest discover -s tests -p "test_security_web_fetch.py" -v
-
-      - name: "Regressão web — fronteira de confiança"
-        run: python -m unittest discover -s tests -p "test_security_web_untrusted.py" -v
-
-      - name: "Regressão auditoria — proteção de segredos"
-        run: python -m unittest discover -s tests -p "test_security_audit_redaction.py" -v
-
-      - name: "Regressão atualizador — arquivos ZIP inseguros"
-        run: python -m unittest discover -s tests -p "test_security_update_archive.py" -v
-
-      - name: "Regressão atualizador — links no destino"
-        run: python -m unittest discover -s tests -p "test_security_update_destination.py" -v
-
-      - name: "Regressão atualizador — SHA-256"
-        run: python -m unittest discover -s tests -p "test_security_update_checksum.py" -v
-
-      - name: "Regressão atualizador — manifesto local confiável"
-        run: python -m unittest discover -s tests -p "test_security_update_manifest.py" -v
-
-      - name: "Regressão atualizador — limite de download"
-        run: python -m unittest discover -s tests -p "test_security_update_download_limit.py" -v
-
-      - name: "Regressão atualizador — validação de tags"
-        run: python -m unittest discover -s tests -p "test_security_update_tag.py" -v
-
-      - name: "Regressão atualizador — substituição atômica por arquivo"
-        run: python -m unittest discover -s tests -p "test_security_update_atomic.py" -v
-
-      - name: "Regressão atualizador — rollback após falha"
-        run: python -m unittest discover -s tests -p "test_security_update_rollback.py" -v
-
-      - name: "Regressão atualizador — falhas de aplicação"
-        run: python -m unittest discover -s tests -p "test_security_update_apply_errors.py" -v
-
       - name: "Portão 3/4 — varredura (segredos/dados pessoais)"
         run: pluto varredura --tudo
 
-      # V9.0.0 (F0 · RF-INF-06): gate de cobertura — floor 66%,
-      # RATCHET que só sobe (floor = máximo já alcançado −2 pts de
-      # folga; subir o floor é commit consciente, nunca acidente).
-      # Medido do MESMO jeito que o baseline
-      # (docs/COBERTURA-BASELINE-2026-11-11.txt = 68%):
-      # coverage run --source=pluto tests/run_all.py. Só no job
-      # canônico ubuntu 3.13 — os outros SOs provam portabilidade.
-      - name: "Portão 4/4 — cobertura (F0: floor 66%, ubuntu 3.13)"
+      # V9.1.0 RATCHET DE COBERTURA (decisão do operador, 13/12/2026 —
+      # issue #24): a meta de 89% continua MANDATÓRIA, alcançada por
+      # degraus públicos que SÓ SOBEM (nunca descem; subir o floor é
+      # commit consciente, nunca acidente):
+      #   77% (hoje, medido 77,48% no CI) → 82% → 86% → 89% na tag v9.1.0
+      # Fundação operacional mescla com o floor REAL medido; o main
+      # fica protegido contra regressão de cobertura desde já.
+      - name: "Portão 4/4 — cobertura (ratchet: floor 77%, ubuntu 3.13)"
         if: runner.os == 'Linux' && matrix.python-version == '3.13'
         run: |
-          coverage run --source=pluto tests/run_all.py
-          coverage report --fail-under=66
-        timeout-minutes: 20
+          python -m coverage combine
+          python -m coverage report --precision=2 --show-missing
+          python -m coverage json -o coverage-report.json
+          python -c "import json,sys; t=json.load(open('coverage-report.json',encoding='utf-8'))['totals']; n=t['num_statements']; c=t['covered_lines']; sys.exit(0 if n>0 and 100*c>=77*n else 'Cobertura de linhas abaixo do floor do ratchet (77%)')"
+
+      - name: "Arquivar relatório de cobertura"
+        if: always() && runner.os == 'Linux' && matrix.python-version == '3.13'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-linux-py313
+          path: coverage-report.json
+          if-no-files-found: warn
+          retention-days: 14

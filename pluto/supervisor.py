@@ -70,26 +70,31 @@ class McpSupervisor:
                 # morto -> tenta renascer
                 try:
                     mgr.restart_server(name)
-                    self._fails[name] = 0
-                    self._next_try.pop(name, None)
-                    events.append({"name": name, "restarted": True, "error": None})
-                    notify.push(self.cfg, "mcp",
-                                f"Servidor MCP '{name}' reiniciado",
-                                "O processo tinha morrido; o supervisor o trouxe de volta.")
-                    try:
-                        from . import activity
-                        activity.log(self.cfg, "mcp",
-                                     f"🩺 '{name}' reiniciado pelo supervisor "
-                                     f"(o processo tinha morrido)")
-                    except Exception:  # noqa: BLE001
-                        pass
                 except Exception as exc:  # noqa: BLE001
                     n = self._fails.get(name, 0) + 1
                     self._fails[name] = n
-                    delay = min(60 * (2 ** (n - 1)), BACKOFF_CAP_S)
+                    delay = min(60 * (2 ** min(n - 1, 4)), BACKOFF_CAP_S)
                     self._next_try[name] = time.time() + delay
                     events.append({"name": name, "restarted": False,
                                    "error": str(exc)[:200]})
+                    continue
+                self._fails[name] = 0
+                self._next_try.pop(name, None)
+                events.append({"name": name, "restarted": True, "error": None})
+                notice = ""
+                try:
+                    notify.push(self.cfg, "mcp",
+                                f"Servidor MCP '{name}' reiniciado",
+                                "O processo tinha morrido; o supervisor o trouxe de volta.")
+                except Exception as exc:  # noqa: BLE001
+                    notice = f"; falha de notificação ({type(exc).__name__})"
+                try:
+                    from . import activity
+                    activity.log(self.cfg, "mcp",
+                                 f"🩺 '{name}' reiniciado pelo supervisor "
+                                 f"(o processo tinha morrido){notice}")
+                except Exception:  # noqa: BLE001
+                    pass
         except Exception:  # noqa: BLE001
             pass
         return events

@@ -1,0 +1,9 @@
+# D2 — fronteiras Arena e transporte externo (11/12/2026)
+Base df11b4dc30d844c2b366261734720c51ea924709. Diagnóstico: dlp_messages devolvia mensagens originais em falha de importação/mascaramento; payload_sensivel devolvia False em falha de importação e propagava falhas de filtro; arena._mascarar_task devolvia tarefa bruta. Corrigido para bloquear conteúdo textual não validado, tratar classificação desconhecida como sensível e recusar arena com auditoria de metadados. Nenhuma alteração de autorização ou configuração de provedores.
+
+## Evidências
+Clone git ls-remote falhou por DNS. Harness isolado Linux Python 3.13.5 com funções transcritas e conferidas por hash de blob antes/depois: dlp_messages/payload_sensivel d21001d48299871b61d448a36bd0f98e410295b8 -> 5397390e16f1ef6960f7b7970c11172d0cbfa03f; arena mask 1359a9ef5c20dcf5642de220071540f79a2f869b -> 51225c59d3bc5f3af5ff84db43d327c04f3e9ca2; rodar db6b5a61e1ea482773e1f81be26a632a2a8714cb -> a04b421dda09d26b43c9133da8891a5c5ebb3d0d. Métodos originais usados para os testes adicionais: ExternalClient.chat_stream 2c9d4a791b60d06285a45d89643aa2dcb5af464a, FallbackClient e2d7ea658977e6468697d2e456d30166ceb02405. Dependências, transporte e mascaramento simulados.
+Baseline: 4 testes, 8 falhas de subcasos. Após correção, 4/4; acrescentados 2 testes de integração isolada: 6/6 em 0,004 s. py_compile aprovado no harness. Teste publicado com blob f903e7b057172c5b242fa36155722d439d810ff0. Sem chamadas de rede ou inferência real. CI integral e nova cobertura global pendentes.
+
+## Limites
+Escopo: falha do filtro de content textual, não certificação completa de D2. Campos estruturados (tool_calls, argumentos, ferramentas), configuração de endpoint do Ollama, demais egress e qualidade do próprio mascaramento requerem auditoria separada. Sem prometer que qualquer URL configurada para Ollama seja local. Não altera gate 89% nem autoriza merge.

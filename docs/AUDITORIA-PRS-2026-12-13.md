@@ -1,0 +1,15 @@
+# Auditoria e correções comuns dos PRs 24–30 — 13/12/2026
+
+## Baseline confirmado
+Main d41052ba75e8e190ccff7bbde2c18438dcad55c9 preservada. Sete PRs abertos. Últimos CIs: 24–29 (47720934726, 47720958428, 47720969643, 47720998687, 47721009378, 47721021336) e 30 (48809957425). Todos: 262/262 principais; regressões 83,90,97,92,100,99,349 respectivamente, todas aprovadas. Único gate reprovado: cobertura global >=89%; demais três jobs de cada matriz aprovados. Coberturas 69,90%,70,29%,70,47%,70,46%,70,52%,70,55%,77,48%. PR30 11452/14780; faltam 1703 instruções cobertas mantendo denominador. Não reduzir limite, não excluir módulos.
+
+## Correções comuns
+T238 nos PRs 24–29 tinha vencimento fixo 2026-12-10, já passado; falha temporal anteriormente registrada e corrigida no PR30. Propagado exatamente o arquivo tests/run_all.py blob cd990ad91138cfb277f3fa4c6f7240c066c847fd, única diferença frente ao blob 5200651e1d0fc4965770ad6db22df15a7ad4ad65. Preserva as asserções.
+Omniroute: rejeita PID inválido antes de liveness/sinal, utiliza liveness multiplataforma, conserva PIDfile em falha de sinal ou timeout (5 s monotônico), só remove instalação após stop ok, relata erros de remoção. Start recusa sobrescrever PIDfile não confirmado; CLI stop/remover sinaliza falha com exit 1. Não resolve identidade forte/PID reuse, concorrência de gerenciadores nem toda ambiguidade de liveness no Windows. Sem sinais reais neste teste.
+Seis baterias de regressão já aprovadas no PR30 reaproveitadas nas branches anteriores: emailcfg (15), scheduler (27), agendacfg (14), tools (20), mcp_client (19), skills (17). Total 112 métodos. Blobs dos módulos correspondentes, plataforma, config e memory conferidos iguais nas sete árvores; fixtures da suíte principal sincronizadas. Compatibilidade efetiva nos PRs anteriores ainda depende do novo CI, não presumir aprovação. Sem mudança na implementação desses seis módulos.
+
+## Evidências locais
+DNS github.com indisponível (git ls-remote falhou). Python 3.13.5 Linux, harness isolado com os três trechos de funções originais conferidos exatamente por git hash-object: rodando d6d912964cca9e6af47572c866dcb63640fed2b9, stop 999dff0734fb7fe8b431c634783417e1857bf02c, remover 22b87e8d09c1721deac22f753099585fc2ab9ffe. Após correção: f141359f5f7d9efa57afb705e15dabc637aad936, 89c8d31d8f2d9133212d08cbd7fb1c75226594d6, e6002df8ba75537f1a33f3b341369d7c767e5a2e. Código integral publicado 82ee619527bd172a4058a5f4d5d713b5a4e6939a; teste 8f6b9d3893f44fb0468916d94083a52287d43c1e. Baseline 6 testes, 8 falhas e 1 erro (subcasos); corrigido 6/6 em 0,013 s; py_compile do harness aprovado. Arquivos temporários e mocks de liveness, matar e relógio; nenhum sinal ou processo real. Alterações adicionais de start e CLI inspecionadas, ainda não exercitadas localmente. Novo CI obrigatório. Sem alegar nova cobertura global.
+
+## Integração
+Atualizações fast-forward com head esperado e pais atualizados, sem reescrever histórico, abrir branches ou alterar main. PR30 mantém alterações de outros agentes; não mesclar antes de gates.

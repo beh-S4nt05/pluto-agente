@@ -90,9 +90,12 @@ def candidatos(cfg) -> list[tuple[str, object]]:
 def _mascarar_task(tarefa: str) -> str:
     try:
         from .varredura import mascarar
-        return mascarar(tarefa)
+        limpo = mascarar(tarefa)
+        if not isinstance(limpo, str):
+            raise TypeError("resultado DLP inválido")
+        return limpo
     except Exception:  # noqa: BLE001
-        return tarefa
+        raise ValueError("DLP indisponível — arena bloqueada") from None
 
 
 def _completion(cli, modelo: str, prompt: str) -> str:
@@ -233,7 +236,11 @@ def rodar(cfg, tarefa: str, n: int = 1, _pool=None, _local=None) -> dict:
         return {"ok": False,
                 "msg": "nenhum contendor no pool — ative um provedor grátis: "
                        "pluto provider set groq"}
-    task_ext = _mascarar_task(tarefa)          # D2 — sempre, antes de sair
+    try:
+        task_ext = _mascarar_task(tarefa)      # D2 — sempre, antes de sair
+    except ValueError:
+        _auditar(cfg, tarefa, [], {"metodo": "bloqueado-dlp"}, None)
+        return {"ok": False, "msg": "DLP indisponível — arena bloqueada"}
     resultados: list[dict] = []
     for nome, cli in pool:
         modelo = str(getattr(cli, "model", "") or "")

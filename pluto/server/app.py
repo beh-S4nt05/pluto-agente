@@ -853,8 +853,8 @@ self.addEventListener("fetch", (e) => {
     @app.get("/api/especialistas")
     @protected
     def especialistas_state():
-        from ..specialists import disponiveis
-        return jsonify({"ok": True, "especialistas": disponiveis(cfg)})
+        from ..specialists import estado_especialistas
+        return jsonify({"ok": True, "especialistas": estado_especialistas(cfg)})
 
     @app.get("/api/autonomia")
     @protected
