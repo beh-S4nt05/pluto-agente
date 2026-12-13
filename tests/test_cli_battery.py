@@ -370,10 +370,13 @@ class BootEUpdate(BaseCli):
 
     def test_update_check(self):
         # com rede: consulta real (rc 0); sem rede: erro honesto (rc 1).
-        # O contrato comum aos dois: a versão instalada aparece.
+        # O contrato comum aos dois: a VERSÃO INSTALADA aparece — pinada
+        # na fonte de verdade (pluto.config.VERSION), nunca hardcoded
+        # (lição: pino de versão fixa apodrece a cada ciclo).
+        from pluto.config import VERSION
         rc, out = self.cli("--data-dir", str(self.dd), "update", "--check")
         self.assertIn(rc, (0, 1), out)
-        self.assertIn("v9.0.0", out)
+        self.assertIn(f"v{VERSION}", out)
 
 
 class PipelineEInit(BaseCli):
