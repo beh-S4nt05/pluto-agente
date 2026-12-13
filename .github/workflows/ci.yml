@@ -4,9 +4,15 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   testes:
@@ -17,52 +23,64 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ["3.13"]
         include:
-          # P8.3 (auditoria M11): pyproject promete >=3.9 — o CI agora
-          # cobre 3.11 + 3.13 no Linux (3.9/3.10: declarado como análise
-          # estática em docs/PORTABILIDADE.md)
+          # 3.9/3.10: análise estática; Linux 3.11/3.13: execução real.
           - os: ubuntu-latest
             python-version: "3.11"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
-      # PT-BR no console do Windows não pode morrer em UnicodeEncodeError
       PYTHONUTF8: "1"
       PLUTO_MOCK: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
 
-      # V9.0.0 (P6): bwrap no runner Linux — a suíte (T251) prova a
-      # jaula de kernel DE VERDADE em cada push (escrever fora falha,
-      # net off não conecta). Sem bwrap (win/mac) a suíte degrada honesta.
-      # Ubuntu 24.04 restringe userns não-privilegiado (AppArmor) —
-      # libera no runner para o probe funcionar (lição do run 42555505782).
       - name: Instalar bubblewrap (Linux — prova do sandbox)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update -q && sudo apt-get install -y --no-install-recommends bubblewrap
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends bubblewrap
+          if sysctl kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
           bwrap --version
-          bwrap --ro-bind / / --dev /dev --proc /proc true && echo "userns OK" || echo "userns BLOQUEADO"
+          bwrap --ro-bind / / --dev /dev --proc /proc -- true
 
       - name: Instalar (pacote + ruff + coverage)
         run: |
           python -m pip install --upgrade pip
-          pip install -e .
-          pip install ruff coverage
+          python -m pip install -e .
+          python -m pip install ruff coverage
+          python -m pip check
+
+      - name: Confirmar sandbox real (Linux)
+        if: runner.os == 'Linux'
+        run: python -c "from pluto.sandbox_kernel import probe; nivel=probe(); print('Sandbox:', nivel); raise SystemExit(0 if nivel in ('kernel', 'seccomp') else 1)"
 
       - name: "Portão 1/4 — ruff (lint)"
-        run: ruff check --select E9,F,B,PLE .
+        run: python -m ruff check --select E9,F,B,PLE .
 
-      - name: "Portão 2/4 — suíte (tests/run_all.py)"
-        run: python tests/run_all.py
+      # Uma execução por suíte e por ambiente. O job canônico mede
+      # cobertura durante a própria execução, não repete os testes.
+      - name: "Portão 2/4 — suítes com cobertura (Ubuntu 3.13)"
+        if: runner.os == 'Linux' && matrix.python-version == '3.13'
+        run: |
+          python -m coverage erase
+          python -m coverage run --parallel-mode --source=pluto tests/run_all.py
+          python -m coverage run --parallel-mode --source=pluto -m unittest discover -s tests -p "test_*.py" -v
         timeout-minutes: 20
 
-      - name: "Regressões unitárias e segurança (descoberta completa)"
-        run: python -m unittest discover -s tests -p "test_*.py" -v
+      - name: "Portão 2/4 — suítes (demais ambientes)"
+        if: runner.os != 'Linux' || matrix.python-version != '3.13'
+        run: |
+          python tests/run_all.py
+          python -m unittest discover -s tests -p "test_*.py" -v
+        timeout-minutes: 20
 
       - name: "Benchmark sintético — smoke"
         run: python -m benchmarks.baseline --files 100 --repeat 3
@@ -70,19 +88,13 @@ jobs:
       - name: "Portão 3/4 — varredura (segredos/dados pessoais)"
         run: pluto varredura --tudo
 
-      # Cobertura consolidada das duas suítes, sem excluir módulos.
       - name: "Portão 4/4 — cobertura (F0: mínimo 89%, ubuntu 3.13)"
         if: runner.os == 'Linux' && matrix.python-version == '3.13'
         run: |
-          coverage erase
-          coverage run --parallel-mode --source=pluto tests/run_all.py
-          coverage run --parallel-mode --source=pluto -m unittest discover -s tests -p "test_*.py" -v
-          coverage combine
-          coverage report --precision=2 --show-missing
-          coverage json -o coverage-report.json
+          python -m coverage combine
+          python -m coverage report --precision=2 --show-missing
+          python -m coverage json -o coverage-report.json
           python -c "import json,sys; t=json.load(open('coverage-report.json',encoding='utf-8'))['totals']; n=t['num_statements']; c=t['covered_lines']; sys.exit(0 if n>0 and 100*c>=89*n else 'Cobertura de linhas abaixo de 89%')"
-          coverage report --precision=2 --fail-under=89
-        timeout-minutes: 20
 
       - name: "Arquivar relatório de cobertura"
         if: always() && runner.os == 'Linux' && matrix.python-version == '3.13'

@@ -10941,12 +10941,29 @@ def T242_pipeline_ci_gates():
     assert "ruff check" in txt and "tests/run_all.py" in txt
     assert "varredura" in txt and "PYTHONUTF8" in txt  # PT-BR no Windows
 
-    # Release: só em tag v*; repete os portões; zip + GitHub Release
+    # Release: só em tag v*; reutiliza os portões e depende do sucesso.
     onr = _on(doc_rel)
     assert onr and onr["push"]["tags"], onr
+    assert "workflow_call" in on
+    jobs = doc_rel["jobs"]
+    assert jobs["validar"]["uses"] == "./.github/workflows/ci.yml"
+    assert jobs["release"]["needs"] == "validar"
+    assert doc_rel["permissions"]["contents"] == "read"
+    assert jobs["release"]["permissions"]["contents"] == "write"
     txr = rel.read_text(encoding="utf-8")
-    assert "contents: write" in txr and "git archive" in txr
-    assert "gh release create" in txr and "tests/run_all.py" in txr
+    assert "git archive" in txr and "gh release create" in txr
+    assert "--verify-tag" in txr
+    assert "100*c>=89*n" in txt and "coverage combine" in txt
+    assert "coverage-report.json" in txt and "actions/upload-artifact@v4" in txt
+    assert "Confirmar sandbox real" in txt
+    steps = doc_ci["jobs"]["testes"]["steps"]
+    com = next(s for s in steps if "suítes com cobertura" in s.get("name", ""))
+    sem = next(s for s in steps if "suítes (demais" in s.get("name", ""))
+    assert com["if"] == "runner.os == 'Linux' && matrix.python-version == '3.13'"
+    assert sem["if"] == "runner.os != 'Linux' || matrix.python-version != '3.13'"
+    for s in (com, sem):
+        assert s["run"].count("tests/run_all.py") == 1
+        assert s["run"].count("unittest discover") == 1
 
     # `pluto gates`: subcomando registrado e despachando (binário real)
     r = subprocess.run(_pluto_bin() + ["gates", "--lista"], cwd=ROOT,
