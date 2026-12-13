@@ -1,5 +1,31 @@
 # Changelog
 
+## v9.1.0-dev — 🏗 FUNDACAO OPERACIONAL + RATCHET DE COBERTURA (em desenvolvimento)
+
+Consolidação dos PRs #24–#30 (fundação do secretariado cognitivo) sobre
+a v9.0.0, com decisão do operador de 13/12/2026 (issue #24): **cobertura
+por ratchet público** — floor 77% (medido no CI), subindo por degraus
+até **89% obrigatórios na tag v9.1.0**. O gate só sobe, nunca desce.
+
+- **Fundação (PRs #25–#29)**: heartbeat do daemon independente de
+  inferência · journal de eventos (SQLite, deduplicação, replay,
+  compactação transacional) · ciclo de vida do daemon testado (fila,
+  histórico, encerramento coordenado) · gerenciador endurecido (PID do
+  filho iniciado, rollback atômico) · transporte Ollama validado · TUI
+  coberta · integridade de métricas.
+- **Segurança (merges recentes)**: egress textual bloqueado sem
+  validação na arena e transporte LLM · DLP fail-closed nos
+  especialistas · snapshot passivo dos especialistas (a rota deixou de
+  executar exames por GET — latência de 166 s eliminada) · update
+  atômico com rollback · validação de tags/arquivos/limites.
+- **Cobertura: 68% → 77,5% em 4 incrementos** (+~1.000 linhas
+  comportamentais: CLI em-processo, caminhada de rotas com auth,
+  mcp_client com protocolo real stdio/HTTP-SSE, skills, scheduler,
+  emailcfg/agendacfg/tools com contratos pinados).
+- **CI/CD**: suítes uma execução por ambiente com cobertura medida no
+  job canônico; release.yml reusa o ci.yml; benchmark smoke; sandbox
+  kernel provado no Linux.
+
 ## v9.0.0 — 🤵 O SECRETÁRIO (release 12/11/2026)
 
 A versão do "agente que cuida de você": CI/CD de verdade, cérebro

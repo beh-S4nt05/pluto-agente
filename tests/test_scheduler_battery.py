@@ -65,10 +65,13 @@ class ParseHumano(BaseEnv):
                          {"type": "once", "at": "2026-12-25T14:00"})
 
     def test_amanha_uma_vez(self):
+        # REGRA DA CASA (lição do T238, aplicada a este próprio teste
+        # que apodreceu entre 11/12 e 13/12): data de teste é RELATIVA.
+        from datetime import date as _date, timedelta as _td
+        amanha = (_date.today() + _td(days=1)).isoformat()
         spec = S.parse_schedule("amanhã 09:00")
         self.assertEqual(spec["type"], "once")
-        self.assertTrue(spec["at"].startswith("2026-12-12T09:00")
-                        if datetime.now().year == 2026 else True)
+        self.assertEqual(spec["at"], f"{amanha}T09:00")
 
     def test_data_invalida_erro_claro(self):
         with self.assertRaises(ValueError) as ctx:

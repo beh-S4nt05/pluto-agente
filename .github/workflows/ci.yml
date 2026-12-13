@@ -88,13 +88,20 @@ jobs:
       - name: "Portão 3/4 — varredura (segredos/dados pessoais)"
         run: pluto varredura --tudo
 
-      - name: "Portão 4/4 — cobertura (F0: mínimo 89%, ubuntu 3.13)"
+      # V9.1.0 RATCHET DE COBERTURA (decisão do operador, 13/12/2026 —
+      # issue #24): a meta de 89% continua MANDATÓRIA, alcançada por
+      # degraus públicos que SÓ SOBEM (nunca descem; subir o floor é
+      # commit consciente, nunca acidente):
+      #   77% (hoje, medido 77,48% no CI) → 82% → 86% → 89% na tag v9.1.0
+      # Fundação operacional mescla com o floor REAL medido; o main
+      # fica protegido contra regressão de cobertura desde já.
+      - name: "Portão 4/4 — cobertura (ratchet: floor 77%, ubuntu 3.13)"
         if: runner.os == 'Linux' && matrix.python-version == '3.13'
         run: |
           python -m coverage combine
           python -m coverage report --precision=2 --show-missing
           python -m coverage json -o coverage-report.json
-          python -c "import json,sys; t=json.load(open('coverage-report.json',encoding='utf-8'))['totals']; n=t['num_statements']; c=t['covered_lines']; sys.exit(0 if n>0 and 100*c>=89*n else 'Cobertura de linhas abaixo de 89%')"
+          python -c "import json,sys; t=json.load(open('coverage-report.json',encoding='utf-8'))['totals']; n=t['num_statements']; c=t['covered_lines']; sys.exit(0 if n>0 and 100*c>=77*n else 'Cobertura de linhas abaixo do floor do ratchet (77%)')"
 
       - name: "Arquivar relatório de cobertura"
         if: always() && runner.os == 'Linux' && matrix.python-version == '3.13'

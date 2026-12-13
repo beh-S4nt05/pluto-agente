@@ -13,7 +13,7 @@ O Pluto é um secretário digital operacional: recebe objetivos, organiza respon
 | Execução | Orquestração, ferramentas, MCP, dossiês, workflows n8n opcionais | Concorrência controlada, isolamento por tarefa, checkpoints e reconciliação de efeitos externos |
 | Conhecimento | Memória local, Markdown/Obsidian, RAG, grafo AST/SQLite | Índices incrementais, integridade, proveniência e recuperação contextual |
 | Inteligência | Ollama e roteamento de provedores externos | Seleção adaptativa, limites de tokens/custo e validação real |
-| Qualidade | CI multiplataforma, regressões, auditoria | Cobertura mínima obrigatória de 89% e testes reais de operação |
+| Qualidade | CI multiplataforma, regressões, auditoria, floor de cobertura no gate | Cobertura 89% via ratchet público (77% hoje → 89% na v9.1.0) e testes reais de operação |
 
 **Multitarefa é um requisito arquitetural, não uma afirmação de concorrência integral já entregue.** O daemon atual usa fila sequencial; agendamento e processos auxiliares já existem. A evolução precisa permitir atividades independentes concorrentes, com contexto, autorização, estado e critérios de conclusão próprios, sem perder a capacidade de interação com o operador.
 
@@ -51,7 +51,7 @@ Diagrama de arquitetura pretendida. Python continua como núcleo; SQLite é cand
 - Local-first: armazenamento local por padrão; chamadas externas somente conforme políticas e permissões. Código e segredos não devem sair da máquina (D2).
 - Autonomia supervisionada: ações sensíveis exigem autorização conforme as políticas; falhas e efeitos externos ambíguos não devem ser ocultados nem repetidos cegamente.
 - Cada implementação exige inspeção, baseline, reprodução do problema, testes, logs, debugging, revalidação e revisão.
-- **Mínimo obrigatório definido pelo operador: 89% de cobertura de linhas.** Última medição histórica do PR #24: 67,60% (02/12/2026); o gate de 89% ainda não foi integrado à main. Não confundir CI verde com qualidade integral.
+- **Mínimo obrigatório definido pelo operador: 89% de cobertura de linhas, por RATCHET público (decisão de 13/12/2026, issue #24):** floor 77% integrado ao gate (medido 77,48% no CI), subindo por degraus conscientes até 89% na tag v9.1.0 — só sobe, nunca desce. Não confundir CI verde com qualidade integral.
 - Versão histórica v9.0.0: 262 testes da suíte principal, 37 ferramentas e 55 skills registrados no marco; regressões adicionais são executadas separadamente. Testes de campo e benchmarks comparativos continuam necessários.
 
 **Documentação:** [SPEC](SPEC.md) · [Secretariado cognitivo](docs/SPEC-SECRETARIADO-COGNITIVO.md) · [ADR Python/Rust](docs/ADR-MOTOR-NATIVO.md) · [Políticas](POLITICAS.md) · [CHANGELOG](CHANGELOG.md) · [CI](https://github.com/beh-S4nt05/pluto-agente/actions).
