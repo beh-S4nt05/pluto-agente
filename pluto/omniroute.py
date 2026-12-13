@@ -18,6 +18,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 from .contratos import acao_de
@@ -45,21 +46,24 @@ def instalado(cfg) -> bool:
     return bin_omniroute(cfg).exists()
 
 
+def _ler_pid(cfg) -> int:
+    pid = int(_pid_file(cfg).read_text(encoding="utf-8").strip())
+    if not 1 < pid <= 2**31 - 1:
+        raise ValueError("PID inválido")
+    return pid
+
+
 def rodando(cfg) -> bool:
+    from . import plataforma
     pid_f = _pid_file(cfg)
-    if not pid_f.is_file():
-        return False
     try:
-        pid = int(pid_f.read_text(encoding="utf-8").strip())
+        pid = _ler_pid(cfg)
     except (ValueError, OSError):
-        pid_f.unlink(missing_ok=True)
         return False
-    try:
-        os.kill(pid, 0)
+    if plataforma.liveness(pid):
         return True
-    except OSError:
-        pid_f.unlink(missing_ok=True)
-        return False
+    pid_f.unlink(missing_ok=True)
+    return False
 
 
 # ------------------------------------------------------------- api key
@@ -131,6 +135,8 @@ def start(cfg) -> dict:
                        "`pluto omniroute setup`"}
     if rodando(cfg):
         return {"ok": True, "msg": "omniroute já está rodando", "pid": None}
+    if _pid_file(cfg).exists():
+        return {"ok": False, "msg": "PID não confirmado — verifique o processo antes de iniciar"}
     d = _dir(cfg)
     d.mkdir(parents=True, exist_ok=True)
     log = d / "omniroute.log"
@@ -161,28 +167,36 @@ def stop(cfg) -> dict:
         return {"ok": True, "msg": "omniroute não está rodando"}
     from . import plataforma
     try:
-        pid = int(pid_f.read_text(encoding="utf-8").strip())
+        pid = _ler_pid(cfg)
     except (ValueError, OSError):
-        pid_f.unlink(missing_ok=True)
-        return {"ok": True, "msg": "omniroute parado"}
-    plataforma.matar(pid)
+        return {"ok": False, "msg": "PID inválido ou ilegível — verifique o processo"}
+    if plataforma.liveness(pid):
+        if not plataforma.matar(pid):
+            return {"ok": False, "msg": "falha ao sinalizar omniroute"}
+        deadline = time.monotonic() + 5
+        while plataforma.liveness(pid):
+            if time.monotonic() >= deadline:
+                return {"ok": False, "msg": "encerramento do omniroute não confirmado"}
+            time.sleep(0.1)
     _PROCS.pop(pid, None)
     pid_f.unlink(missing_ok=True)
     return {"ok": True, "msg": f"omniroute parado (pid {pid})"}
 
 
 def remover(cfg) -> dict:
-    stop(cfg)
+    stopped = stop(cfg)
+    if not stopped["ok"]:
+        return stopped
     import shutil as _sh
     apagou = []
-    for d in (_dir(cfg),):
-        if d.exists():
-            _sh.rmtree(d, ignore_errors=True)
-            apagou.append(d.name)
     try:
+        for d in (_dir(cfg),):
+            if d.exists():
+                _sh.rmtree(d)
+                apagou.append(d.name)
         _key_path(cfg).unlink(missing_ok=True)
     except OSError:
-        pass
+        return {"ok": False, "msg": "remoção do omniroute incompleta — verifique os arquivos"}
     return {"ok": True,
             "msg": "omniroute removido por completo ("
                    + (", ".join(apagou) if apagou else "nada a apagar")
@@ -230,7 +244,10 @@ def cmd(args, cfg) -> None:
             print("  valide: pluto provider test omniroute")
         return
     if acao == "stop":
-        print("✔ " + stop(cfg)["msg"])
+        r = stop(cfg)
+        print(("✔ " if r["ok"] else "✖ ") + r["msg"])
+        if not r["ok"]:
+            raise SystemExit(1)
         return
     if acao == "apikey":
         key = str(getattr(args, "id", "") or "").strip()
@@ -242,7 +259,10 @@ def cmd(args, cfg) -> None:
               "`omniroute` já pode usar")
         return
     if acao == "remover":
-        print("✔ " + remover(cfg)["msg"])
+        r = remover(cfg)
+        print(("✔ " if r["ok"] else "✖ ") + r["msg"])
+        if not r["ok"]:
+            raise SystemExit(1)
         return
     print(f"✖ ação desconhecida: {acao!r} "
           "(status|setup|start|stop|apikey|remover)")
